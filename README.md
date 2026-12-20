@@ -177,3 +177,7 @@ npm run dev:web
 ```
 
 `npm test` runs the suite against local stand-ins for Plex, Sonarr, Radarr and a sign-on provider. [docs/architecture.md](docs/architecture.md) explains how the parts fit together.
+
+## License
+
+[Apache 2.0](LICENSE)
