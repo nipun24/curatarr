@@ -70,8 +70,9 @@ export const fmtAgo = (s: string | null) => {
   const m = Math.round((Date.now() - Date.parse(s)) / 60000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 43200 ? `${Math.round(m / 1440)} d ago` : fmtDate(s);
 };
-export const num = (n: number) => n.toLocaleString();
-export const compact = (n: number) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+// Counts read the same for everyone: 1.2M and 1,234,567, not lakh and crore in some languages. Dates still follow the browser.
+export const num = (n: number) => n.toLocaleString('en-US');
+export const compact = (n: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 export const code = (s: number, e: number) => `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`;
 const names = (type: 'language' | 'region') => { const d = new Intl.DisplayNames(undefined, { type }); return (c: string) => { try { return d.of(c) ?? c; } catch { return c; } }; };
 export const languageName = names('language');

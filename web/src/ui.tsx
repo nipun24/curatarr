@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bookmark, Check, HardDrive, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties, useLayoutEffect } from 'react';
 import { Link } from 'react-router';
-import { api, compact, put, refresh, type List, type Title } from './api.ts';
+import { api, compact, num, put, refresh, type List, type Title } from './api.ts';
 
 // ---- Messages ----
 type Toast = { id: number; text: string; error?: boolean; undo?: () => void };
@@ -77,7 +77,7 @@ export function Card({ t, extra, why }: { t: Title; extra?: ReactNode; why?: (t:
       <span style={{ position: 'relative', display: 'block' }}><Poster id={t.id} title={t.title} year={t.year} />
         <span className="flags">{t.watched && <span className="flag" title="Watched"><Check size={15} strokeWidth={3} /></span>}{t.library && <span className="flag lib" title={t.library === 'available' ? 'In your library' : 'Monitored, not downloaded yet'} style={{ opacity: t.library === 'available' ? 1 : .6 }}><HardDrive size={14} /></span>}</span></span>
       <div className="name">{t.title}</div>
-      <div className="meta num"><span>{t.year ?? 'No date'}</span>{t.rating && <span title={`${t.votes.toLocaleString()} votes`}>{t.rating.toFixed(1)} <span className="small">({compact(t.votes)})</span></span>}</div>
+      <div className="meta num"><span>{t.year ?? 'No date'}</span>{t.rating && <span title={`${num(t.votes)} votes`}>{t.rating.toFixed(1)} <span className="small">({compact(t.votes)})</span></span>}</div>
     </Link>
     {why && <button type="button" className="ask" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
     {extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
