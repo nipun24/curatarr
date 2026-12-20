@@ -6,7 +6,7 @@ import { all, db, migrate, now } from './db.ts';
 import { getSettings } from './settings.ts';
 import { TRACKED } from './titles.ts';
 
-const TABLES = ['users', 'identities', 'settings', 'episodes', 'lists', 'list_items', 'imports', 'plays', 'removed_plays', 'import_changes', 'user_titles', 'arr_instances', 'arr_library', 'arr_pushes', 'list_targets', 'plex_accounts'];
+const TABLES = ['users', 'identities', 'settings', 'episodes', 'lists', 'list_items', 'imports', 'plays', 'removed_plays', 'import_changes', 'user_titles', 'arr_instances', 'arr_library', 'arr_pushes', 'list_targets', 'plex_accounts', 'plex_missed'];
 
 /** Writes a compact database: all user data plus the titles it refers to. The rest of the catalogue is rebuilt from its sources. */
 export function createBackup() {

@@ -1,5 +1,6 @@
 import { config } from './config.ts';
 import { all, get, now, run } from './db.ts';
+import { enqueue } from './jobs.ts';
 import { errText, log } from './log.ts';
 import { HttpError, json } from './net.ts';
 import { getRaw, getSettings, setRaw } from './settings.ts';
@@ -104,25 +105,54 @@ export async function resolvePlexItem(m: Item, cache: Cache = new Map()): Promis
 const userFor = (accountId: number, name?: string) =>
   get<{ user_id: number | null }>('SELECT user_id FROM plex_accounts WHERE account_id = ? OR name = ? ORDER BY account_id = ? DESC LIMIT 1', accountId, name ?? '', accountId)?.user_id ?? undefined;
 
+let rereads = 0;
+/** Reads the history again from the chosen starting point. A sync that is already running starts over, so it cannot skip what changed. */
+export function rereadPlex() {
+  rereads++;
+  setRaw('plexCursor', 0);
+  if (getSettings('plex').token) enqueue('plex.sync');
+}
+
 /** Reads the server's play history. This works without Plex Pass; webhooks only make it faster. */
 export async function syncPlex(progress: (m: string) => void) {
+  for (;;) {
+    const at = rereads;
+    try {
+      const r = await readHistory(progress, () => at !== rereads);
+      if (r) return r;
+    } catch (e) {
+      if (at === rereads) throw e;
+    }
+  }
+}
+
+/** Returns nothing if `changed` became true on the way, as what was read may no longer apply. */
+async function readHistory(progress: (m: string) => void, changed: () => boolean) {
+  const { from, token } = getSettings('plex');
+  if (!token) return { read: 0, added: 0, unmatched: 0 };
   await syncAccounts();
+  if (changed()) return undefined;
   const mapped = new Set(all<{ account_id: number }>('SELECT account_id FROM plex_accounts WHERE user_id IS NOT NULL').map((a) => a.account_id));
-  const since = Math.max(0, (getRaw<number>('plexCursor') ?? 0) - 86400);
+  const cursor = getRaw<number>('plexCursor') ?? 0;
+  if (!cursor) run('DELETE FROM plex_missed');
+  const since = Math.max(from, cursor - 86400, 0);
   const cache: Cache = new Map();
-  let newest = since, start = 0, added = 0, seen = 0;
-  const unmatched: string[] = [];
+  let newest = Math.max(cursor, since), start = 0, added = 0, seen = 0, unmatched = 0;
   for (;;) {
     const page = await plex<{ totalSize?: number; size: number; Metadata?: (Item & { viewedAt: number; accountID: number })[] }>(
       `/status/sessions/history/all?sort=viewedAt%3Aasc&viewedAt%3E=${since}&X-Plex-Container-Start=${start}&X-Plex-Container-Size=200`);
+    if (changed()) return undefined;
     const items = page.Metadata ?? [];
     for (const m of items) {
       newest = Math.max(newest, m.viewedAt ?? 0);
       const userId = mapped.has(m.accountID) ? userFor(m.accountID) : undefined;
-      if (!userId || !m.viewedAt || (m.type !== 'movie' && m.type !== 'episode')) continue;
+      if (!userId || !m.viewedAt || m.viewedAt < from || (m.type !== 'movie' && m.type !== 'episode')) continue;
       seen++;
       const hit = await resolvePlexItem(m, cache);
-      if (!hit) { unmatched.push(m.grandparentTitle ? `${m.grandparentTitle} ${m.parentIndex}x${m.index}` : m.title ?? 'Unknown'); continue; }
+      if (changed()) return undefined;
+      const missed = [m.accountID, m.type, (m.type === 'episode' ? m.grandparentTitle : undefined) ?? m.title ?? 'Unknown', m.parentIndex ?? null, m.index ?? null, m.viewedAt];
+      if (!hit) { unmatched++; run('INSERT INTO plex_missed VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', ...missed); continue; }
+      run('DELETE FROM plex_missed WHERE account_id = ? AND type = ? AND title = ? AND season IS ? AND number IS ? AND viewed_at = ?', ...missed);
       if (addPlay({ userId, titleId: hit.title.id, episodeId: hit.episodeId, at: new Date(m.viewedAt * 1000).toISOString(), source: 'plex' })) added++;
     }
     start += items.length;
@@ -130,8 +160,16 @@ export async function syncPlex(progress: (m: string) => void) {
     if (!items.length || start >= (page.totalSize ?? 0)) break;
   }
   setRaw('plexCursor', newest);
-  return { read: seen, added, unmatched: unmatched.slice(0, 200), unmatchedCount: unmatched.length };
+  return { read: seen, added, unmatched };
 }
+
+/** Plays that could not be identified, one row for each film or show. */
+export const missedPlays = () => ({
+  total: get<{ n: number }>('SELECT count(*) n FROM plex_missed')!.n,
+  items: all<{ type: string; title: string; plays: number; season: number | null; number: number | null; lastAt: number; accounts: string }>(
+    `SELECT m.type, m.title, count(*) plays, m.season, m.number, max(m.viewed_at) lastAt, group_concat(DISTINCT a.name) accounts
+     FROM plex_missed m LEFT JOIN plex_accounts a ON a.account_id = m.account_id GROUP BY m.type, m.title ORDER BY lastAt DESC LIMIT 200`),
+});
 
 export async function handleWebhook(p: { event?: string; rating?: number; Account?: { id: number; title: string }; Metadata?: Item & { userRating?: number; librarySectionType?: string } }) {
   if (!p.Metadata || !p.Account || (p.event !== 'media.scrobble' && p.event !== 'media.rate')) return 'ignored';

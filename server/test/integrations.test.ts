@@ -25,12 +25,13 @@ const plexHistory: any[] = [
   { type: 'movie', title: 'Deleted Home Video', viewedAt: 1700300000, accountID: 1 },
   { type: 'track', title: 'Song', viewedAt: 1700300001, accountID: 1 },
 ];
-const plex = await mock((r) => {
+let onHistory: (() => Promise<unknown>) | undefined;
+const plex = await mock(async (r) => {
   if (r.headers['x-plex-token'] !== 'pt') return { status: 401, body: {} };
   const c = (o: object) => ({ body: { MediaContainer: o } });
   if (r.url === '/') return c({ friendlyName: 'Den', machineIdentifier: 'm1' });
   if (r.url === '/accounts') return c({ Account: [{ id: 0, name: '' }, { id: 1, name: 'alice' }, { id: 2, name: 'kid' }] });
-  if (r.url.startsWith('/status/sessions/history')) { const s = Number(new URL(r.url, 'http://x').searchParams.get('X-Plex-Container-Start')); return c({ totalSize: plexHistory.length, size: 2, Metadata: plexHistory.slice(s, s + 2) }); }
+  if (r.url.startsWith('/status/sessions/history')) { const f = onHistory; onHistory = undefined; await f?.(); const s = Number(new URL(r.url, 'http://x').searchParams.get('X-Plex-Container-Start')); return c({ totalSize: plexHistory.length, size: 2, Metadata: plexHistory.slice(s, s + 2) }); }
   if (r.url.startsWith('/library/metadata/10')) return c({ Metadata: [{ title: 'Dune', year: 2021, Guid: [{ id: 'imdb://tt1160419' }, { id: 'tmdb://438631' }] }] });
   if (r.url.startsWith('/library/metadata/20')) return c({ Metadata: [{ title: 'Breaking Bad', Guid: [{ id: 'tvdb://81189' }] }] });
   return undefined;
@@ -190,7 +191,8 @@ test('Plex history is read for mapped accounts and never counted twice', async (
   expect((await c.put('plex', { urls: ['http://127.0.0.1:9', plex.url], token: 'pt' })).json.name).toBe('Den');
   await t.idle();
   const last = () => JSON.parse(t.get<any>("SELECT result FROM jobs WHERE type = 'plex.sync' ORDER BY id DESC").result);
-  expect(last()).toMatchObject({ added: 2, unmatchedCount: 1, unmatched: ['Deleted Home Video'] });
+  expect(last()).toMatchObject({ added: 2, unmatched: 1 });
+  expect((await c.get('plex')).json).toMatchObject({ from: null, missed: { total: 1, items: [{ type: 'movie', title: 'Deleted Home Video', plays: 1, accounts: 'alice' }] } });
   expect((await c.get(`titles/${id('tt1160419')}`)).json.state.plays).toBe(1);
 
   const dave = t.get<any>("SELECT id FROM users WHERE username = 'dave'").id;
@@ -199,6 +201,50 @@ test('Plex history is read for mapped accounts and never counted twice', async (
   // Everything is read again. Only the new account's film is added, matched by its unique name as Plex no longer has it.
   expect(last().added).toBe(1);
   expect(t.get<any>('SELECT count(*) n FROM plays WHERE user_id = ?', dave).n).toBe(1);
+});
+
+test('someone matched to a Plex account while the history is being read still gets their past plays', async () => {
+  const dave = t.get<any>("SELECT id FROM users WHERE username = 'dave'").id;
+  const n = () => t.get<any>('SELECT count(*) n FROM plays WHERE user_id = ?', dave).n;
+  await c.put('plex/accounts', { accounts: [{ id: 2, userId: null }] });
+  await t.idle();
+  t.run('DELETE FROM plays WHERE user_id = ?', dave);
+  onHistory = () => c.put('plex/accounts', { accounts: [{ id: 2, userId: dave }] }); // arrives while the sync waits for Plex
+  await c.post('plex/read', {});
+  await t.idle();
+  expect(onHistory).toBeUndefined();
+  expect(n()).toBe(1);
+});
+
+test('Plex can start from now, and read the rest later', async () => {
+  const alice = t.get<any>("SELECT id FROM users WHERE username = 'alice'").id;
+  const plays = () => t.get<any>("SELECT count(*) n FROM plays WHERE user_id = ? AND source = 'plex'", alice).n;
+  await c.del('plex');
+  expect((await c.get('plex')).json).toMatchObject({ connected: false, missed: { total: 0 } });
+  t.run("DELETE FROM plays WHERE source = 'plex'");
+  expect((await c.put('plex', { urls: [plex.url], token: 'pt', history: 'new' })).status).toBe(200);
+  await t.idle();
+  expect(plays()).toBe(0);
+  expect((await c.get('plex')).json).toMatchObject({ missed: { total: 0 }, from: expect.any(String) });
+  await c.put('plex/accounts', { accounts: [{ id: 1, userId: alice }] }); // reading again keeps the starting point
+  await t.idle();
+  expect(plays()).toBe(0);
+  plexHistory.push({ type: 'episode', title: 'x', grandparentTitle: 'Unknown Show', parentIndex: 1, index: 2, viewedAt: Math.floor(Date.now() / 1000) + 5, accountID: 1 });
+  await c.post('plex/read', {});
+  await t.idle();
+  expect((await c.get('plex')).json.missed).toMatchObject({ total: 1, items: [{ title: 'Unknown Show', season: 1, number: 2 }] });
+  plexHistory.at(-1).grandparentTitle = 'Breaking Bad'; // fixed in Plex
+  await c.post('plex/read', {});
+  await t.idle();
+  expect((await c.get('plex')).json.missed.total).toBe(0);
+  expect(plays()).toBe(1);
+  plexHistory.pop();
+  t.run("DELETE FROM plays WHERE source = 'plex'");
+  await c.post('plex/read', { everything: true });
+  await t.idle();
+  expect(plays()).toBe(2);
+  expect((await c.get('plex')).json).toMatchObject({ from: null, missed: { total: 1 } });
+  expect((await t.client().post('plex/read', {})).status).toBe(401);
 });
 
 test('a deleted Plex play stays deleted', async () => {

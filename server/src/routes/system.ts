@@ -14,8 +14,8 @@ import { pollDevice, startDevice } from '../importers/trakt.ts';
 import { enqueue, isScheduled, publicJob, schedules, type Job } from '../jobs.ts';
 import { errText } from '../log.ts';
 import { discover } from '../oidc.ts';
-import { checkPin, startPin, syncAccounts, testPlex } from '../plex.ts';
-import { getSettings, saveSettings, setRaw } from '../settings.ts';
+import { checkPin, missedPlays, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
+import { getSettings, saveSettings } from '../settings.ts';
 import { testTmdb, testTvdb } from '../sources.ts';
 import { idOf, parse } from './util.ts';
 
@@ -161,33 +161,39 @@ export default async function (app: FastifyInstance) {
   // ---- Plex ----
   app.get('/plex', admin, async (req) => {
     const s = getSettings('plex');
-    return { url: s.url, connected: !!(s.url && s.token), webhookUrl: s.webhookToken && `${config.publicUrl ?? `${req.protocol}://${req.host}`}/api/v1/webhooks/plex/${s.webhookToken}`, accounts: all('SELECT account_id id, name, user_id userId FROM plex_accounts ORDER BY account_id') };
+    const last = get<Job>("SELECT * FROM jobs WHERE type = 'plex.sync' ORDER BY id DESC LIMIT 1");
+    return { url: s.url, from: s.from ? new Date(s.from * 1000).toISOString() : null, sync: publicJob(last), missed: missedPlays(), connected: !!(s.url && s.token), webhookUrl: s.webhookToken && `${config.publicUrl ?? `${req.protocol}://${req.host}`}/api/v1/webhooks/plex/${s.webhookToken}`, accounts: all('SELECT account_id id, name, user_id userId FROM plex_accounts ORDER BY account_id') };
   });
   app.post('/plex/pin', admin, async () => startPin());
   app.get('/plex/pin/:id', admin, async (req) => checkPin(idOf(req.params)));
   app.put('/plex', admin, async (req) => {
-    const b = parse(z.object({ urls: z.array(Url).min(1).max(20), token: z.string().trim().min(1).max(500) }), req.body);
+    const b = parse(z.object({ urls: z.array(Url).min(1).max(20), token: z.string().trim().min(1).max(500), history: z.enum(['all', 'new']).default('all') }), req.body);
     const tries = await Promise.allSettled(b.urls.map(async (url) => ({ url, info: await testPlex({ url, token: b.token }) })));
     const ok = tries.find((t) => t.status === 'fulfilled');
     if (!ok) throw new AppError(400, errText((tries[0] as PromiseRejectedResult).reason));
     const prev = getSettings('plex');
-    saveSettings('plex', { url: ok.value.url, token: b.token, machineId: ok.value.info.machineId, webhookToken: prev.webhookToken || randomToken(18) });
+    saveSettings('plex', { url: ok.value.url, token: b.token, machineId: ok.value.info.machineId, webhookToken: prev.webhookToken || randomToken(18), from: b.history === 'new' ? Math.floor(Date.now() / 1000) : 0 });
     if (prev.machineId && prev.machineId !== ok.value.info.machineId) run('DELETE FROM plex_accounts');
-    setRaw('plexCursor', 0);
     await syncAccounts(req.user!.id);
-    enqueue('plex.sync');
+    rereadPlex();
     return { name: ok.value.info.name };
   });
-  app.delete('/plex', admin, async () => { saveSettings('plex', { url: '', token: '', machineId: '', webhookToken: '' }); run('DELETE FROM plex_accounts'); return { ok: true }; });
+  app.delete('/plex', admin, async () => { saveSettings('plex', { url: '', token: '', machineId: '', webhookToken: '', from: 0 }); run('DELETE FROM plex_accounts'); run('DELETE FROM plex_missed'); rereadPlex(); return { ok: true }; });
   app.put('/plex/accounts', admin, async (req) => {
     const b = parse(z.object({ accounts: z.array(z.object({ id: z.number().int(), userId: z.number().int().nullable() })).max(500) }), req.body);
     for (const a of b.accounts) {
       if (a.userId && !get('SELECT 1 FROM users WHERE id = ?', a.userId)) throw new AppError(400, 'That user does not exist');
       run('UPDATE plex_accounts SET user_id = ? WHERE account_id = ?', a.userId, a.id);
     }
-    // Read everything again, so people mapped just now get their past plays too.
-    setRaw('plexCursor', 0);
-    enqueue('plex.sync');
+    // Read it again, so people mapped just now get their past plays too.
+    rereadPlex();
+    return { ok: true };
+  });
+  app.post('/plex/read', admin, async (req) => {
+    const b = parse(z.object({ everything: z.boolean().default(false) }), req.body ?? {});
+    if (!getSettings('plex').token) throw new AppError(400, 'Connect Plex first');
+    if (b.everything) saveSettings('plex', { from: 0 });
+    rereadPlex();
     return { ok: true };
   });
 }

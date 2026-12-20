@@ -109,7 +109,7 @@ Upload an export on the Import page. Curatarr reads it and shows what it would a
 
 ## Plex
 
-Connect under Settings, with a Plex sign-in or a server address and token. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once. A play you delete in Curatarr stays deleted, even though Plex still has it.
+Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.
 
 ## Single sign-on
 

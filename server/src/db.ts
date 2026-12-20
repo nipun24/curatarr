@@ -164,6 +164,13 @@ export const migrations: string[] = [
   -- Earlier checks left older values in place when TMDB had none, so every title is checked once more.
   UPDATE titles SET tmdb_synced_at = NULL WHERE tmdb_synced_at IS NOT NULL;
   `,
+  `
+  -- Plex plays that could not be matched to a title. Filled by each sync, and rebuilt when the history is read from the start.
+  CREATE TABLE plex_missed (
+    account_id INTEGER NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, season INTEGER, number INTEGER, viewed_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX plex_missed_play ON plex_missed(account_id, viewed_at, type, title, coalesce(season, -1), coalesce(number, -1));
+  `,
 ];
 
 export function openDb(file: string): Db {

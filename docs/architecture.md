@@ -44,6 +44,8 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 
 **Deleted plays.** Plex reports its whole history again and again, so deletions are kept in `removed_plays`. A play that began after the deletion is treated as new.
 
+**Reading Plex.** Each sync continues a day before the last play it saw. `rereadPlex` starts again from the chosen starting point, and makes a running sync start over, so a change made meanwhile is not skipped. Plays without a match go to `plex_missed`.
+
 **Security.** Passwords use scrypt. Session tokens and API keys are stored as hashes. Credentials for other services are encrypted with AES-256-GCM and never sent to the browser. Linked list addresses are checked against private ranges inside the connection's own DNS lookup, on every redirect. Requests that change data are refused when they come from another origin.
 
 ## Add an import format

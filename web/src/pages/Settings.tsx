@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
-import { api, bytes, client, del, fmtAgo, num, post, put, type User } from '../api.ts';
+import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
 import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, useAct } from '../ui.tsx';
 
 const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['system', 'System']];
@@ -66,13 +66,16 @@ function ArrDialog({ i, onClose }: { i: any; onClose: () => void }) {
     <div><button className="btn main" disabled={test.isPending || save.isPending}>{test.isPending ? 'Connecting…' : o ? 'Save' : 'Connect'}</button></div></form></Dialog>;
 }
 
+const busyJob = (j: any) => j?.status === 'running' || j?.status === 'queued';
 function Plex() {
-  const q = useQuery({ queryKey: ['plex'], queryFn: () => api('plex') });
+  const q = useQuery({ queryKey: ['plex'], queryFn: () => api('plex'), refetchInterval: (x) => (busyJob(x.state.data?.sync) ? 2000 : 30_000) });
+  const [history, setHistory] = useState<'all' | 'new'>('all'), [everything, setEverything] = useState(false);
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('users') });
   const [f, set] = useForm({ url: '', token: '' });
   const [pin, setPin] = useState<{ id: number; url: string }>(), [servers, setServers] = useState<any[]>(), [gone, setGone] = useState(false);
-  const connect = useAct((b: { urls: string[]; token: string }) => put('plex', b), (r) => { setServers(undefined); say(`Connected to ${r.name}. Reading its history.`); });
-  const map = useAct((b: object) => put('plex/accounts', { accounts: [b] }), 'Saved. Past plays are being read.');
+  const connect = useAct((b: { urls: string[]; token: string }) => put('plex', { ...b, history }), (r) => { setServers(undefined); say(history === 'all' ? `Connected to ${r.name}. Reading its history.` : `Connected to ${r.name}. New plays are recorded from now on.`); });
+  const read = useAct((b: { everything?: boolean }) => post('plex/read', b), 'Reading the Plex history');
+  const map = useAct((b: object) => put('plex/accounts', { accounts: [b] }), 'Saved. The Plex history is being read for them.');
   const off = useAct(() => del('plex'), 'Plex disconnected');
   // The window has to open inside the click, or the browser blocks it.
   const begin = async () => { const w = window.open('', '_blank'); try { const p = await post('plex/pin'); if (w) w.location.href = p.url; setPin(p); } catch (e) { w?.close(); sayError(e); } };
@@ -83,11 +86,16 @@ function Plex() {
     return () => clearInterval(t);
   }, [pin]);
   return <Load q={q}>{(d) => d.connected ? <>
-    <div className="panel row between"><div><h2>Plex is connected</h2><p className="soft">{d.url}</p></div><button className="btn quiet danger" onClick={() => setGone(true)}>Disconnect</button></div>
+    <div className="panel row between"><div className="grow" style={{ minWidth: 220 }}><h2>Plex is connected</h2><p className="soft">{d.url}</p><p className={`small ${d.sync?.status === 'failed' ? 'bad' : 'soft'}`} role="status">{busyJob(d.sync) ? d.sync.message ?? 'Reading the history' : d.sync?.status === 'failed' ? d.sync.error : d.sync ? `Read ${fmtAgo(d.sync.finishedAt)}, ${num(d.sync.result?.added ?? 0)} added` : 'Not read yet'}</p>{d.from && <p className="small soft">Only plays since {fmtDate(d.from)} are recorded.</p>}</div><div className="row">{d.from && <button className="btn" onClick={() => setEverything(true)}>Read older plays too</button>}<button className="btn quiet danger" onClick={() => setGone(true)}>Disconnect</button></div></div>
     <div className="panel stack"><h2>Whose plays count for whom</h2><p className="soft">Plays by accounts without a user are ignored.</p><div className="rows">{d.accounts.map((a: any) => <div key={a.id}><span className="grow">{a.name}</span><select style={{ width: 200 }} aria-label={`User for ${a.name}`} value={a.userId ?? ''} onChange={(e) => map.mutate({ id: a.id, userId: Number(e.target.value) || null })}><option value="">Ignore</option>{users.data?.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}</select></div>)}</div></div>
     <div className="panel stack"><h2>Instant updates</h2><p className="soft">History is read every 15 minutes. With Plex Pass, add this address under Settings, Webhooks in Plex to record plays at once, and to copy ratings.</p><Copy label="Webhook address" value={d.webhookUrl} /></div>
+    {d.missed.total > 0 && <div className="panel stack"><div className="row between"><h2>Plays that were not recognised</h2><button className="btn" disabled={read.isPending || busyJob(d.sync)} onClick={() => read.mutate({})}>Try again</button></div>
+      <p className="soft">{num(d.missed.total)} {d.missed.total === 1 ? 'play is' : 'plays are'} missing from your history. Home videos always end up here. For anything else, choose Find and mark it as watched yourself, or fix the match in Plex and try again.</p>
+      <div className="rows missed">{d.missed.items.map((m: any) => <div key={m.type + m.title}><div className="grow"><b>{m.title}</b><p className="small soft">{[m.type === 'movie' ? 'Movie' : m.plays === 1 && m.number !== null ? `S${String(m.season ?? 0).padStart(2, '0')}E${String(m.number).padStart(2, '0')}` : 'Show', m.plays > 1 && `${num(m.plays)} plays`, m.accounts, `last on ${fmtDate(new Date(m.lastAt * 1000).toISOString())}`].filter(Boolean).join(', ')}</p></div><Link className="btn quiet" aria-label={`Find ${m.title}`} to={`/discover?${new URLSearchParams({ q: m.title })}`}>Find</Link></div>)}</div></div>}
+    {everything && <Confirm title="Read older plays too?" text="Plex's whole history is added to yours. A viewing you also imported from Trakt or elsewhere is counted twice if the two dates are more than 6 hours apart. This cannot be undone in one step." action="Read everything" onYes={() => read.mutate({ everything: true })} onClose={() => setEverything(false)} />}
     {gone && <Confirm title="Disconnect Plex?" text="New plays are no longer recorded. Your history stays." action="Disconnect" onYes={() => off.mutate()} onClose={() => setGone(false)} />}
   </> : <>
+    <div className="panel stack"><h2>What to read</h2><Field label="Plays to record" hint={history === 'all' ? 'If you already imported your history from Trakt or elsewhere, a viewing with a different date there is counted twice.' : 'Best if your past viewings are already here. You can still read older plays later.'}><select value={history} onChange={(e) => setHistory(e.target.value as 'all' | 'new')}><option value="all">Everything Plex remembers</option><option value="new">Only what is watched from now on</option></select></Field></div>
     <div className="panel stack"><h2>Connect with your Plex account</h2><p className="soft">Signs in on plex.tv and finds your server.</p>{servers ? (servers.length ? <div className="rows">{servers.map((s) => <div key={s.token + s.name}><span className="grow">{s.name}</span><button className="btn main" disabled={connect.isPending} onClick={() => connect.mutate({ urls: s.urls, token: s.token })}>{connect.isPending ? 'Connecting…' : 'Use this server'}</button></div>)}</div> : <p className="bad">That account does not own a Plex server.</p>) : <div><button className="btn main" disabled={!!pin} onClick={() => void begin()}>{pin ? 'Waiting for Plex…' : 'Sign in with Plex'}</button></div>}</div>
     <Form onSubmit={() => connect.mutate({ urls: [f.url], token: f.token })} busy={connect.isPending} label="Connect"><h2>Or enter the details</h2><p className="soft">This never contacts plex.tv.</p><Field label="Server address"><input type="url" required placeholder="http://192.168.1.10:32400" value={f.url} onChange={(e) => set({ url: e.target.value })} /></Field><Field label="Token"><input type="password" required autoComplete="off" value={f.token} onChange={(e) => set({ token: e.target.value })} /></Field></Form>
   </>}</Load>;

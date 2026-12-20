@@ -7,7 +7,8 @@ export interface Settings {
     issuer: string; clientId: string; clientSecret: string; name: string; scopes: string;
     autoCreate: boolean; adminGroup: string; allowedGroup: string; disableLocalLogin: boolean;
   };
-  plex: { url: string; token: string; webhookToken: string; machineId: string };
+  /** `from`: plays before this time, in Unix seconds, are never read. */
+  plex: { url: string; token: string; webhookToken: string; machineId: string; from: number };
   tmdb: { apiKey: string };
   tvdb: { apiKey: string; pin: string };
   trakt: { clientId: string; clientSecret: string };
@@ -16,7 +17,7 @@ export interface Settings {
 
 const defaults: Settings = {
   oidc: { issuer: '', clientId: '', clientSecret: '', name: 'Single sign-on', scopes: 'openid profile email', autoCreate: true, adminGroup: '', allowedGroup: '', disableLocalLogin: false },
-  plex: { url: '', token: '', webhookToken: '', machineId: '' },
+  plex: { url: '', token: '', webhookToken: '', machineId: '', from: 0 },
   tmdb: { apiKey: '' },
   tvdb: { apiKey: '', pin: '' },
   trakt: { clientId: '', clientSecret: '' },

@@ -6,7 +6,7 @@ import { decrypt, randomToken } from '../crypto.ts';
 import { all, get, now, run } from '../db.ts';
 import { enqueue, type JobContext } from '../jobs.ts';
 import { errText } from '../log.ts';
-import { getSettings, setRaw } from '../settings.ts';
+import { rereadPlex } from '../plex.ts';
 import { publicTitle, type Title } from '../titles.ts';
 import { applyImport, previewImport, sealImport, undoImport, type Choices, type ImportOptions, type TitleGroup } from './apply.ts';
 import { parseUpload, type Parsed } from './parse.ts';
@@ -138,7 +138,7 @@ export function undo(id: number, userId: number) {
   run("UPDATE imports SET status = 'undone', file = NULL WHERE id = ?", id);
   drop(i.file);
   // Plex plays that matched an imported one were skipped at the time, so its history has to be read again.
-  if (getSettings('plex').token) { setRaw('plexCursor', 0); enqueue('plex.sync'); }
+  rereadPlex();
   return r;
 }
 export function discard(id: number, userId: number) {
