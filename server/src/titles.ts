@@ -130,7 +130,7 @@ export function mergeTitle(d: Db, from: number, to: number) {
       ON CONFLICT DO UPDATE SET watchlisted_at = coalesce(watchlisted_at, excluded.watchlisted_at), followed_at = coalesce(followed_at, excluded.followed_at),
       dropped_at = coalesce(dropped_at, excluded.dropped_at), rating = coalesce(rating, excluded.rating), rated_at = coalesce(rated_at, excluded.rated_at)`).run(to, from);
     d.prepare('DELETE FROM user_titles WHERE title_id = ?').run(from);
-    for (const t of ['list_items', 'arr_library', 'arr_pushes']) {
+    for (const t of ['list_items', 'arr_library', 'arr_pushes', 'plex_library']) {
       d.prepare(`UPDATE OR IGNORE ${t} SET title_id = ? WHERE title_id = ?`).run(to, from);
       d.prepare(`DELETE FROM ${t} WHERE title_id = ?`).run(from);
     }

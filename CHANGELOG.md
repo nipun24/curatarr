@@ -1,0 +1,15 @@
+# Changes
+
+## 1.0.0
+
+The first release.
+
+- **Tracking** for movies and shows: by hand, from Plex, or through an API. Progress for each show, what to watch next, a calendar and statistics.
+- **Lists** from rules, with nested "all of" and "any of" groups and an explanation of why a title is in a list. Also lists you pick by hand, and lists linked from elsewhere.
+- **Sonarr and Radarr**: a feed address for each list, or titles added directly.
+- **Plex**: history every 15 minutes, or at once with Plex Pass. Choose to read everything or only new plays, see which plays were not recognised, and open titles in Plex.
+- **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl and CSV, with a preview and undo. Export everything at any time.
+- **Accounts**: several users, each with their own history, and sign-in with a password or OpenID Connect.
+- **One container** for x86 and ARM, with daily backups.
+
+Plex, Sonarr, Radarr, single sign-on and copying a Trakt account directly have been tested against stand-ins, not yet against the real services. Please report anything that does not work.

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, Check, ListPlus, RefreshCw, Send, Tv } from 'lucide-react';
+import { Ban, Bookmark, Check, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
@@ -34,6 +34,7 @@ function Detail({ t, user }: { t: any; user: User }) {
         <button className={`btn ${s.watchlist ? 'on' : ''}`} aria-pressed={s.watchlist} onClick={() => state.mutate({ watchlist: !s.watchlist })}><Bookmark size={17} fill={s.watchlist ? 'currentColor' : 'none'} />Watchlist</button>
         <button className="btn" onClick={() => setDialog('list')}><ListPlus size={17} />Add to list</button>
         {t.kind === 'show' && <button className={`btn quiet ${s.dropped ? 'on' : ''}`} aria-pressed={s.dropped} onClick={() => state.mutate({ dropped: !s.dropped })}><Ban size={17} />{s.dropped ? 'Dropped' : 'Drop'}</button>}
+        {t.plex && <a className="btn" href={t.plex} target="_blank" rel="noreferrer"><Play size={16} />Open in Plex</a>}
         {targets.map((i: any) => <button key={i.id} className="btn" disabled={send.isPending} onClick={() => send.mutate(i)}><Send size={16} />Send to {i.name}</button>)}
       </div>
     </div>

@@ -171,6 +171,10 @@ export const migrations: string[] = [
   );
   CREATE UNIQUE INDEX plex_missed_play ON plex_missed(account_id, viewed_at, type, title, coalesce(season, -1), coalesce(number, -1));
   `,
+  `
+  -- Which titles the Plex server holds, for links into Plex. Replaced as a whole by each library sync, so backups leave it out.
+  CREATE TABLE plex_library (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, rating_key TEXT NOT NULL);
+  `,
 ];
 
 export function openDb(file: string): Db {

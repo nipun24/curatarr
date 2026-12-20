@@ -176,9 +176,11 @@ export default async function (app: FastifyInstance) {
     if (prev.machineId && prev.machineId !== ok.value.info.machineId) run('DELETE FROM plex_accounts');
     await syncAccounts(req.user!.id);
     rereadPlex();
+    run('DELETE FROM plex_library');
+    enqueue('plex.library');
     return { name: ok.value.info.name };
   });
-  app.delete('/plex', admin, async () => { saveSettings('plex', { url: '', token: '', machineId: '', webhookToken: '', from: 0 }); run('DELETE FROM plex_accounts'); run('DELETE FROM plex_missed'); rereadPlex(); return { ok: true }; });
+  app.delete('/plex', admin, async () => { saveSettings('plex', { url: '', token: '', machineId: '', webhookToken: '', from: 0 }); run('DELETE FROM plex_accounts'); run('DELETE FROM plex_missed'); run('DELETE FROM plex_library'); rereadPlex(); return { ok: true }; });
   app.put('/plex/accounts', admin, async (req) => {
     const b = parse(z.object({ accounts: z.array(z.object({ id: z.number().int(), userId: z.number().int().nullable() })).max(500) }), req.body);
     for (const a of b.accounts) {

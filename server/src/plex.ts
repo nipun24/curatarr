@@ -1,10 +1,10 @@
 import { config } from './config.ts';
-import { all, get, now, run } from './db.ts';
+import { all, get, now, run, tx } from './db.ts';
 import { enqueue } from './jobs.ts';
 import { errText, log } from './log.ts';
 import { HttpError, json } from './net.ts';
 import { getRaw, getSettings, setRaw } from './settings.ts';
-import { ensureEpisode, resolveTitle, type Ids, type Title } from './titles.ts';
+import { ensureEpisode, matchTitle, resolveTitle, type Ids, type Title } from './titles.ts';
 import { addPlay, setState } from './tracking.ts';
 
 const clientId = () => {
@@ -170,6 +170,60 @@ export const missedPlays = () => ({
     `SELECT m.type, m.title, count(*) plays, m.season, m.number, max(m.viewed_at) lastAt, group_concat(DISTINCT a.name) accounts
      FROM plex_missed m LEFT JOIN plex_accounts a ON a.account_id = m.account_id GROUP BY m.type, m.title ORDER BY lastAt DESC LIMIT 200`),
 });
+
+// Libraries that still use Plex's older agents name the ID inside `guid`, such as com.plexapp.agents.thetvdb://81189?lang=en
+const oldGuid = (guid = ''): Ids => {
+  const m = /^com\.plexapp\.agents\.(imdb|themoviedb|thetvdb):\/\/(tt\d+|\d+)/.exec(guid);
+  return !m ? {} : m[1] === 'imdb' ? { imdb: m[2] } : m[1] === 'themoviedb' ? { tmdb: Number(m[2]) } : { tvdb: Number(m[2]) };
+};
+
+/** Records which titles the server holds. Only IDs count, so a home video is never taken for a film of the same name. */
+export async function syncPlexLibrary(progress: (m: string) => void) {
+  for (;;) {
+    const conn = getSettings('plex');
+    if (!conn.token) return { titles: 0 };
+    const same = () => { const c = getSettings('plex'); return c.url === conn.url && c.token === conn.token && c.machineId === conn.machineId; };
+    const found = new Map<number, string>();
+    let read = 0;
+    try {
+      const { Directory = [] } = await plex<{ Directory?: { key: string; type: string }[] }>('/library/sections', conn);
+      for (const d of Directory) {
+        if (d.type !== 'movie' && d.type !== 'show') continue;
+        for (let start = 0; ;) {
+          const page = await plex<{ totalSize?: number; Metadata?: { ratingKey: string; guid?: string; Guid?: { id: string }[] }[] }>(
+            `/library/sections/${encodeURIComponent(d.key)}/all?type=${d.type === 'movie' ? 1 : 2}&includeGuids=1&X-Plex-Container-Start=${start}&X-Plex-Container-Size=500`, conn, 60_000);
+          const items = page.Metadata ?? [];
+          for (const m of items) {
+            const ids = m.Guid?.length ? guids(m.Guid) : oldGuid(m.guid);
+            const id = Object.keys(ids).length ? matchTitle({ kind: d.type, ids }).row?.id : undefined;
+            if (id && !found.has(id)) found.set(id, String(m.ratingKey));
+          }
+          start += items.length;
+          read += items.length;
+          progress(`Read ${read} titles`);
+          if (!items.length || start >= (page.totalSize ?? 0)) break;
+        }
+      }
+    } catch (e) {
+      if (same()) throw e;
+      continue;
+    }
+    if (!same()) continue; // another server was connected meanwhile
+    tx(() => {
+      run('DELETE FROM plex_library');
+      for (const [id, key] of found) run('INSERT INTO plex_library SELECT id, ? FROM titles WHERE id = ?', key, id);
+    });
+    return { read, titles: found.size };
+  }
+}
+
+/** Where a title opens in Plex, for people who watch on this server. */
+export function plexLink(titleId: number, user: { id: number; role: string }): string | null {
+  const key = get<{ rating_key: string }>('SELECT rating_key FROM plex_library WHERE title_id = ?', titleId)?.rating_key;
+  const { machineId } = getSettings('plex');
+  if (!key || !machineId || (user.role !== 'admin' && !get('SELECT 1 FROM plex_accounts WHERE user_id = ?', user.id))) return null;
+  return `https://app.plex.tv/desktop/#!/server/${machineId}/details?key=${encodeURIComponent(`/library/metadata/${key}`)}`;
+}
 
 export async function handleWebhook(p: { event?: string; rating?: number; Account?: { id: number; title: string }; Metadata?: Item & { userRating?: number; librarySectionType?: string } }) {
   if (!p.Metadata || !p.Account || (p.event !== 'media.scrobble' && p.event !== 'media.rate')) return 'ignored';

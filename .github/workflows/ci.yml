@@ -45,3 +45,16 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+  release:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the section of CHANGELOG.md for this version
+        env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ github.ref_name }}' }
+        run: |
+          awk -v v="${TAG#v}" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md
+          gh release create "$TAG" --verify-tag --title "Curatarr ${TAG#v}" --notes-file notes.md

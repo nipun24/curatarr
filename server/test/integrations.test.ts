@@ -25,6 +25,10 @@ const plexHistory: any[] = [
   { type: 'movie', title: 'Deleted Home Video', viewedAt: 1700300000, accountID: 1 },
   { type: 'track', title: 'Song', viewedAt: 1700300001, accountID: 1 },
 ];
+const plexLibrary: Record<string, any[]> = {
+  1: [{ ratingKey: '10', title: 'Dune', Guid: [{ id: 'imdb://tt1160419' }] }, { ratingKey: '12', title: 'Amélie', guid: 'local://12' }, { ratingKey: '13', title: 'Dune', Guid: [{ id: 'imdb://tt1160419' }] }],
+  2: [{ ratingKey: '20', title: 'Breaking Bad', guid: 'com.plexapp.agents.thetvdb://81189?lang=en' }],
+};
 let onHistory: (() => Promise<unknown>) | undefined;
 const plex = await mock(async (r) => {
   if (r.headers['x-plex-token'] !== 'pt') return { status: 401, body: {} };
@@ -32,6 +36,11 @@ const plex = await mock(async (r) => {
   if (r.url === '/') return c({ friendlyName: 'Den', machineIdentifier: 'm1' });
   if (r.url === '/accounts') return c({ Account: [{ id: 0, name: '' }, { id: 1, name: 'alice' }, { id: 2, name: 'kid' }] });
   if (r.url.startsWith('/status/sessions/history')) { const f = onHistory; onHistory = undefined; await f?.(); const s = Number(new URL(r.url, 'http://x').searchParams.get('X-Plex-Container-Start')); return c({ totalSize: plexHistory.length, size: 2, Metadata: plexHistory.slice(s, s + 2) }); }
+  if (r.url === '/library/sections') return c({ Directory: [{ key: '1', type: 'movie' }, { key: '2', type: 'show' }, { key: '3', type: 'artist' }] });
+  if (r.url.startsWith('/library/sections/')) {
+    const u = new URL(r.url, 'http://x'), all = plexLibrary[u.pathname.split('/')[3]!] ?? [], s = Number(u.searchParams.get('X-Plex-Container-Start'));
+    return c({ totalSize: all.length, Metadata: all.slice(s, s + 1) });
+  }
   if (r.url.startsWith('/library/metadata/10')) return c({ Metadata: [{ title: 'Dune', year: 2021, Guid: [{ id: 'imdb://tt1160419' }, { id: 'tmdb://438631' }] }] });
   if (r.url.startsWith('/library/metadata/20')) return c({ Metadata: [{ title: 'Breaking Bad', Guid: [{ id: 'tvdb://81189' }] }] });
   return undefined;
@@ -245,6 +254,25 @@ test('Plex can start from now, and read the rest later', async () => {
   expect(plays()).toBe(2);
   expect((await c.get('plex')).json).toMatchObject({ from: null, missed: { total: 1 } });
   expect((await t.client().post('plex/read', {})).status).toBe(401);
+});
+
+test('titles on the Plex server link to it, for people who use it', async () => {
+  const link = async (imdb: string, as = c) => (await as.get(`titles/${id(imdb)}`)).json.plex;
+  const read = async () => { await c.post('jobs/plex.library/run'); await t.idle(); };
+  await read();
+  expect(await link('tt1160419')).toBe('https://app.plex.tv/desktop/#!/server/m1/details?key=%2Flibrary%2Fmetadata%2F10');
+  expect(await link('tt0903747')).toMatch(/metadata%2F20$/); // an older agent's ID
+  expect(await link('tt0211915')).toBeNull(); // same name as a film, but no ID, so it could be anything
+  const d = t.client();
+  await d.post('auth/login', { username: 'dave', password: 'dave password' });
+  expect(await link('tt1160419', d)).toBeNull();
+  const dave = t.get<any>("SELECT id FROM users WHERE username = 'dave'").id;
+  await c.put('plex/accounts', { accounts: [{ id: 2, userId: dave }] });
+  expect(await link('tt1160419', d)).toMatch(/metadata%2F10$/);
+  plexLibrary[1] = [];
+  await read();
+  expect(await link('tt1160419')).toBeNull();
+  expect(await link('tt0903747')).not.toBeNull();
 });
 
 test('a deleted Plex play stays deleted', async () => {

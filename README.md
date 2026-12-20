@@ -68,6 +68,8 @@ The database is upgraded on start. Going back to an older version needs a backup
 | `1.0.0`, `1.0` | A fixed release |
 | `sha-…` | One exact build, to go back to |
 
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
+
 ### Build it yourself
 
 ```bash
@@ -110,6 +112,8 @@ Upload an export on the Import page. Curatarr reads it and shows what it would a
 ## Plex
 
 Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.
+
+Movies and shows on your server get an **Open in Plex** button, for administrators and anyone matched to a Plex account. The library is read every hour.
 
 ## Single sign-on
 
