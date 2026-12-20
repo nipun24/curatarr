@@ -1,0 +1,94 @@
+import { useQuery } from '@tanstack/react-query';
+import { Ban, Bookmark, Check, ListPlus, RefreshCw, Send, Tv } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { api, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
+import { Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Strip, useAct, useLists } from '../ui.tsx';
+
+export function TitlePage({ user }: { user: User }) {
+  const { id } = useParams();
+  const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`) });
+  return <Load q={q}>{(t) => <Detail key={t.id} t={t} user={user} />}</Load>;
+}
+const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));
+const mark = (e: Episode) => (e.watchedAt ? 'w' : e.aired ? 'a' : 'u');
+
+function Detail({ t, user }: { t: any; user: User }) {
+  const [dialog, setDialog] = useState<'list' | 'when' | 'clear' | null>(null);
+  const state = useAct((p: object) => put(`titles/${t.id}/state`, p));
+  const reload = useAct(() => post(`titles/${t.id}/refresh`), (r) => say(`Updated from ${r.source}`));
+  const features = useQuery({ queryKey: ['features'], queryFn: () => api('features') });
+  const send = useAct((i: any) => post(`titles/${t.id}/send`, { instanceId: i.id }), (_r, i) => say(`Added to ${i.name}`));
+  const clear = useAct(() => del(`titles/${t.id}/plays`), 'History cleared');
+  const s = t.state, eps: Episode[] = t.episodes;
+  const targets = (features.data?.instances ?? []).filter((i: any) => (i.type === 'radarr') === (t.kind === 'movie') && !t.library.some((l: any) => l.id === i.id));
+  const years = t.kind === 'show' && t.year ? `${t.year}–${t.endYear ?? (t.status === 'ended' ? '' : 'now')}` : t.year;
+  return <div className="detail">
+    <Poster id={t.id} title={t.title} year={t.year} />
+    <div>
+      <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
+      <div className="facts num"><span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.rating && <span><b>{t.rating.toFixed(1)}</b> from {num(t.votes)} IMDb votes</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
+      <div className="row">
+        {t.kind === 'movie' && <button className={`btn ${s.plays ? '' : 'main'}`} onClick={() => setDialog('when')}><Check size={17} />{s.plays ? `Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}` : 'Mark watched'}</button>}
+        {t.kind === 'show' && <button className={`btn ${s.followed ? 'on' : ''}`} aria-pressed={s.followed} onClick={() => state.mutate({ followed: !s.followed })}><Tv size={17} />{s.followed ? 'Following' : 'Follow'}</button>}
+        <button className={`btn ${s.watchlist ? 'on' : ''}`} aria-pressed={s.watchlist} onClick={() => state.mutate({ watchlist: !s.watchlist })}><Bookmark size={17} fill={s.watchlist ? 'currentColor' : 'none'} />Watchlist</button>
+        <button className="btn" onClick={() => setDialog('list')}><ListPlus size={17} />Add to list</button>
+        {t.kind === 'show' && <button className={`btn quiet ${s.dropped ? 'on' : ''}`} aria-pressed={s.dropped} onClick={() => state.mutate({ dropped: !s.dropped })}><Ban size={17} />{s.dropped ? 'Dropped' : 'Drop'}</button>}
+        {targets.map((i: any) => <button key={i.id} className="btn" disabled={send.isPending} onClick={() => send.mutate(i)}><Send size={16} />Send to {i.name}</button>)}
+      </div>
+    </div>
+    <div className="below" style={{ gridColumn: 2 }}>
+      <div className="row"><div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} className={s.rating >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={s.rating === n} onClick={() => state.mutate({ rating: s.rating === n ? null : n })}><i /></button>)}</div><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
+      {t.overview ? <p className="overview">{t.overview}</p> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
+      <div className="facts small">{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.map((l: any) => <Link key={l.id} to={`/lists/${l.id}`}>{l.name}</Link>)}{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb</a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB</a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB</a>}</div>
+      {t.kind === 'show' && <section style={{ marginTop: 26 }}>
+        <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
+        {eps.length ? <Seasons eps={eps} /> : <Empty title="No episodes found" text="None of the episode sources know this show yet. Update to look again." />}
+      </section>}
+      {t.plays.length > 0 && <section><h2 style={{ marginBottom: 10 }}>Viewings</h2><Plays plays={t.plays} /></section>}
+    </div>
+    {dialog === 'when' && <WhenDialog t={t} onClose={() => setDialog(null)} />}
+    {dialog === 'list' && <AddToList t={t} onClose={() => setDialog(null)} />}
+    {dialog === 'clear' && <Confirm title="Clear your history for this show?" text={`This removes all ${s.plays} episode viewings of ${t.title}. It cannot be undone.`} action="Clear history" onYes={() => clear.mutate()} onClose={() => setDialog(null)} />}
+  </div>;
+}
+function Plays({ plays }: { plays: any[] }) {
+  const remove = useAct((id: number) => del(`plays/${id}`), 'Viewing removed');
+  return <div className="rows">{plays.map((p) => <div key={p.id}><span className="grow num">{fmtDate(p.watchedAt)}</span><span className="small soft">{p.source}</span><button className="btn quiet" onClick={() => remove.mutate(p.id)}>Remove</button></div>)}</div>;
+}
+function Seasons({ eps }: { eps: Episode[] }) {
+  const watch = useAct((ids: number[]) => post('episodes/watch', { ids }), (r, ids) => say(`${r.changed} episode${r.changed === 1 ? '' : 's'} watched`, () => undo.mutate(ids)));
+  const undo = useAct((ids: number[]) => post('episodes/unwatch', { ids }));
+  const seasons = seasonsOf(eps);
+  const current = seasons.find(([n, es]) => n > 0 && es.some((e) => e.aired && !e.watchedAt))?.[0];
+  const all = eps.filter((e) => e.season > 0);
+  const busy = watch.isPending || undo.isPending;
+  return <>
+    <div style={{ marginBottom: 18 }}><Strip seasons={seasons.filter(([n]) => n > 0).map(([, es]) => es.map(mark).join(''))} /><p className="small soft num" style={{ marginTop: 8 }}>{all.filter((e) => e.watchedAt).length} watched of {all.filter((e) => e.aired).length} aired</p></div>
+    {seasons.map(([n, es]) => {
+      const todo = es.filter((e) => e.aired && !e.watchedAt).map((e) => e.id);
+      return <details key={n} className="season" open={n === current}><summary><h3 className="num" style={{ width: 84 }}>{n ? `Season ${n}` : 'Specials'}</h3><Strip seasons={[es.map(mark).join('')]} /><span className="small soft num" style={{ marginLeft: 'auto' }}>{es.filter((e) => e.watchedAt).length}/{es.length}</span></summary>
+        <ol>{todo.length > 0 && <li style={{ display: 'block' }}><button className="btn quiet" disabled={busy} onClick={() => watch.mutate(todo)}><Check size={16} />Mark {todo.length === es.length ? 'the season' : `the ${todo.length} left`} as watched</button></li>}
+          {es.map((e) => <li key={e.id}><button className={`tick ${e.watchedAt ? 'on' : ''}`} disabled={busy || (!e.aired && !e.watchedAt)} aria-pressed={!!e.watchedAt} aria-label={`${code(e.season, e.number)} watched`} onClick={() => (e.watchedAt ? undo : watch).mutate([e.id])}><Check size={16} strokeWidth={3.5} /></button><span className="soft num">{e.number}</span><span title={e.overview ?? undefined}>{e.name ?? `Episode ${e.number}`}</span><span className="small soft num when">{e.watchedAt ? `Watched ${fmtDate(e.watchedAt)}` : e.airDate ? `${e.aired ? '' : 'Airs '}${fmtDate(e.airDate)}` : e.aired ? '' : 'No date yet'}</span></li>)}</ol></details>;
+    })}
+  </>;
+}
+function WhenDialog({ t, onClose }: { t: any; onClose: () => void }) {
+  const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const [at, setAt] = useState(() => local(new Date()));
+  const act = useAct(() => post(`titles/${t.id}/plays`, { watchedAt: new Date(at).toISOString() }), () => { say(`${t.title} watched`); onClose(); });
+  return <Dialog title={t.state.plays ? 'Add another viewing' : 'When did you watch it?'} onClose={onClose}><form className="stack" onSubmit={(e) => { e.preventDefault(); act.mutate(); }}><Field label="Date and time"><input type="datetime-local" required max={local(new Date(Date.now() + 6e4))} value={at} onChange={(e) => setAt(e.target.value)} /></Field><div><button className="btn main" disabled={act.isPending}>Save viewing</button></div></form></Dialog>;
+}
+function AddToList({ t, onClose }: { t: any; onClose: () => void }) {
+  const lists = useLists();
+  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'pick' | 'new'>('pick');
+  const add = useAct((l: any) => post(`lists/${l.id}/items`, { titleId: t.id }), (r, l) => { say(r.added ? `Added to ${l.name}` : `Already in ${l.name}`); onClose(); });
+  const create = useAct(async () => { const l = await post('lists', { name, mode: 'static', kind: t.kind }); await post(`lists/${l.id}/items`, { titleId: t.id }); }, () => { say(`Added to ${name}`); onClose(); });
+  return <Dialog title="Add to list" onClose={onClose}><Load q={lists}>{(all) => {
+    const mine = all.filter((l) => l.mine && l.mode === 'static' && l.kind === t.kind);
+    return <><Seg label="List" value={mine.length ? mode : 'new'} onChange={setMode} options={mine.length ? [['pick', 'Your lists'], ['new', 'New list']] : [['new', 'New list']]} />
+      {mine.length && mode === 'pick' ? <div className="rows">{mine.map((l) => <div key={l.id}><span className="grow">{l.name} <span className="soft small">{l.items}</span></span><button className="btn" onClick={() => add.mutate(l)}>Add</button></div>)}</div>
+        : <form className="stack" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}><Field label="Name"><input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field><div><button className="btn main" disabled={create.isPending}>Create and add</button></div></form>}</>;
+  }}</Load></Dialog>;
+}

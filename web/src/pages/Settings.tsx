@@ -1,0 +1,139 @@
+import { useQuery } from '@tanstack/react-query';
+import { LogOut } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, NavLink, useParams } from 'react-router';
+import { api, bytes, client, del, fmtAgo, num, post, put, type User } from '../api.ts';
+import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, useAct } from '../ui.tsx';
+
+const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['system', 'System']];
+export function Settings({ user, onLeave }: { user: User; onLeave: () => void }) {
+  const { tab = 'profile' } = useParams();
+  const admin = user.role === 'admin';
+  const at = admin ? tab : 'profile';
+  return <><Head title="Settings"><Link className="btn quiet" to="/import">Import</Link><button className="btn quiet" onClick={onLeave}><LogOut size={16} />Sign out</button></Head>
+    {admin && <div className="seg" style={{ marginBottom: 28 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/settings/${t}`} className={() => (t === at ? 'active' : '')}>{l}</NavLink>)}</div>}
+    <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'system' ? <System /> : <Profile />}</div></>;
+}
+const Form = ({ onSubmit, children, busy, label = 'Save' }: { onSubmit: () => void; children: ReactNode; busy?: boolean; label?: string }) => <form className="panel stack" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}<div><button className="btn main" disabled={busy}>{busy ? 'Working…' : label}</button></div></form>;
+const useForm = <T extends object>(init: T) => { const [f, set] = useState(init); return [f, (p: Partial<T>) => set((x) => ({ ...x, ...p }))] as const; };
+const useAuth = () => client.getQueryData<{ oidc: { name: string } | null; localLogin: boolean }>(['auth']);
+
+function Profile() {
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api('me') });
+  return <Load q={me}>{(m) => <ProfileForm m={m} />}</Load>;
+}
+function ProfileForm({ m }: { m: any }) {
+  const auth = useAuth();
+  const [name, setName] = useState(m.displayName);
+  const [pw, setPw] = useForm({ current: '', password: '' });
+  const [key, setKey] = useState('');
+  const save = useAct(() => api('me', 'PATCH', { displayName: name }), 'Saved');
+  const change = useAct(() => post('me/password', pw), () => { setPw({ current: '', password: '' }); say('Password changed. Other devices are signed out.'); });
+  const make = useAct(() => post('me/api-key'), (r) => setKey(r.key));
+  const revoke = useAct(() => del('me/api-key'), () => { setKey(''); say('The API key no longer works'); });
+  return <>
+    <Form onSubmit={() => save.mutate()} busy={save.isPending}><h2>{m.username}</h2><Field label="Display name"><input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field></Form>
+    {auth?.localLogin && <Form onSubmit={() => change.mutate()} busy={change.isPending} label={m.hasPassword ? 'Change password' : 'Set password'}><h2>Password</h2>{m.hasPassword && <Field label="Current password"><input type="password" required autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ current: e.target.value })} /></Field>}<Field label="New password" hint="At least 10 characters."><input type="password" required minLength={10} autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ password: e.target.value })} /></Field></Form>}
+    {auth?.oidc && <div className="panel stack"><h2>{auth.oidc.name}</h2><p className="soft">{m.identities.length ? 'This account is linked. You can sign in either way.' : 'Link it to sign in to this account without a password.'}</p>{!m.identities.length && <div><a className="btn" href="/api/v1/auth/oidc/link">Link {auth.oidc.name}</a></div>}</div>}
+    <div className="panel stack"><h2>API key</h2><p className="soft">For Tautulli, Jellyfin, Home Assistant and scripts. Send it in the X-Api-Key header.</p>{key && <><Copy label="API key" value={key} /><p className="small soft">Copy it now. It is not shown again.</p></>}<div className="row"><button className="btn" onClick={() => make.mutate()}>{m.hasApiKey ? 'Replace key' : 'Create key'}</button>{m.hasApiKey && <button className="btn quiet danger" onClick={() => revoke.mutate()}>Revoke</button>}</div></div>
+  </>;
+}
+
+function Apps() {
+  const q = useQuery({ queryKey: ['arr'], queryFn: () => api<any[]>('arr') });
+  const [edit, setEdit] = useState<any>(), [gone, setGone] = useState<any>();
+  const remove = useAct((i: any) => del(`arr/${i.id}`), 'Disconnected');
+  return <><p className="soft">Curatarr reads what each library holds, borrows posters and summaries from it, and can add titles from your lists.</p>
+    <Load q={q}>{(d) => <>{d.map((i) => <div key={i.id} className="panel row between"><div><h3>{i.name}</h3><p className="small soft">{i.url}<br />{num(i.library)} titles, synced {fmtAgo(i.syncedAt)}{!i.enabled && ', paused'}</p>{i.error && <p className="small bad">{i.error}</p>}{(!i.rootFolder || !i.qualityProfileId) && <p className="small bad">Choose a folder and quality profile before sending titles.</p>}</div><div className="row"><button className="btn" onClick={() => setEdit(i)}>Edit</button><button className="btn quiet danger" onClick={() => setGone(i)}>Disconnect</button></div></div>)}
+      <div className="row"><button className="btn main" onClick={() => setEdit({ type: 'radarr', name: 'Radarr' })}>Connect Radarr</button><button className="btn main" onClick={() => setEdit({ type: 'sonarr', name: 'Sonarr' })}>Connect Sonarr</button></div></>}</Load>
+    {edit && <ArrDialog i={edit} onClose={() => setEdit(undefined)} />}
+    {gone && <Confirm title={`Disconnect ${gone.name}?`} text="Lists stop being sent to it. Nothing is removed from the app itself." action="Disconnect" onYes={() => remove.mutate(gone)} onClose={() => setGone(undefined)} />}</>;
+}
+function ArrDialog({ i, onClose }: { i: any; onClose: () => void }) {
+  const [f, set] = useForm({ type: i.type, name: i.name, url: i.url ?? '', apiKey: '', qualityProfileId: i.qualityProfileId ?? null, rootFolder: i.rootFolder ?? null, monitored: i.monitored ?? true, searchOnAdd: i.searchOnAdd ?? false, minimumAvailability: i.minimumAvailability ?? 'released', tags: i.tags ?? [], enabled: i.enabled ?? true });
+  const [o, setO] = useState<any>();
+  const test = useAct(() => post('arr/test', { id: i.id, type: f.type, url: f.url, apiKey: f.apiKey || undefined }), (r) => { setO(r); set({ qualityProfileId: f.qualityProfileId ?? r.profiles[0]?.id ?? null, rootFolder: f.rootFolder ?? r.rootFolders[0]?.path ?? null }); });
+  useEffect(() => { if (i.id) test.mutate(); }, []);
+  const save = useAct(() => (i.id ? put(`arr/${i.id}`, { ...f, apiKey: f.apiKey || undefined }) : post('arr', f)), () => { say(`${f.name} connected`); onClose(); });
+  return <Dialog title={i.id ? `Edit ${i.name}` : `Connect ${i.name}`} onClose={onClose}><form className="stack" onSubmit={(e) => { e.preventDefault(); if (o) save.mutate(); else test.mutate(); }}>
+    <Field label="Name"><input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+    <Field label="Address" hint="As seen from the Curatarr container. In the same Docker network, use the container name."><input type="url" required placeholder={f.type === 'radarr' ? 'http://radarr:7878' : 'http://sonarr:8989'} value={f.url} onChange={(e) => { set({ url: e.target.value }); setO(undefined); }} /></Field>
+    <Field label="API key" hint={i.id ? 'Leave empty to keep the saved key.' : 'In Settings, General.'}><input type="password" autoComplete="off" required={!i.id} value={f.apiKey} onChange={(e) => { set({ apiKey: e.target.value }); setO(undefined); }} /></Field>
+    {o && <><div className="two"><Field label="Quality profile"><select value={f.qualityProfileId ?? ''} onChange={(e) => set({ qualityProfileId: Number(e.target.value) || null })}><option value="">Choose…</option>{o.profiles.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Root folder"><select value={f.rootFolder ?? ''} onChange={(e) => set({ rootFolder: e.target.value || null })}><option value="">Choose…</option>{o.rootFolders.map((p: any) => <option key={p.path} value={p.path}>{p.path}{p.freeSpace ? ` (${bytes(p.freeSpace)} free)` : ''}</option>)}</select></Field></div>
+      {f.type === 'radarr' && <Field label="Download once it is"><select value={f.minimumAvailability} onChange={(e) => set({ minimumAvailability: e.target.value })}><option value="announced">Announced</option><option value="inCinemas">In cinemas</option><option value="released">Released</option></select></Field>}
+      {o.tags.length > 0 && <div className="field">Tags<div className="chips">{o.tags.map((t: any) => <button type="button" key={t.id} className={`chip ${f.tags.includes(t.id) ? 'in' : ''}`} aria-pressed={f.tags.includes(t.id)} onClick={() => set({ tags: f.tags.includes(t.id) ? f.tags.filter((x: number) => x !== t.id) : [...f.tags, t.id] })}>{t.label}</button>)}</div></div>}
+      <Check_ label="Monitor added titles" value={f.monitored} onChange={(monitored) => set({ monitored })} /><Check_ label="Search for downloads right away" value={f.searchOnAdd} onChange={(searchOnAdd) => set({ searchOnAdd })} /><Check_ label="Keep in sync" value={f.enabled} onChange={(enabled) => set({ enabled })} /></>}
+    <div><button className="btn main" disabled={test.isPending || save.isPending}>{test.isPending ? 'Connecting…' : o ? 'Save' : 'Connect'}</button></div></form></Dialog>;
+}
+
+function Plex() {
+  const q = useQuery({ queryKey: ['plex'], queryFn: () => api('plex') });
+  const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('users') });
+  const [f, set] = useForm({ url: '', token: '' });
+  const [pin, setPin] = useState<{ id: number; url: string }>(), [servers, setServers] = useState<any[]>(), [gone, setGone] = useState(false);
+  const connect = useAct((b: { urls: string[]; token: string }) => put('plex', b), (r) => { setServers(undefined); say(`Connected to ${r.name}. Reading its history.`); });
+  const map = useAct((b: object) => put('plex/accounts', { accounts: [b] }), 'Saved. Past plays are being read.');
+  const off = useAct(() => del('plex'), 'Plex disconnected');
+  // The window has to open inside the click, or the browser blocks it.
+  const begin = async () => { const w = window.open('', '_blank'); try { const p = await post('plex/pin'); if (w) w.location.href = p.url; setPin(p); } catch (e) { w?.close(); sayError(e); } };
+  useEffect(() => {
+    if (!pin) return;
+    const until = Date.now() + 5 * 6e4;
+    const t = setInterval(async () => { try { const r = await api(`plex/pin/${pin.id}`); if (r.ready) { setPin(undefined); setServers(r.servers); } else if (Date.now() > until) setPin(undefined); } catch (e) { setPin(undefined); sayError(e); } }, 2500);
+    return () => clearInterval(t);
+  }, [pin]);
+  return <Load q={q}>{(d) => d.connected ? <>
+    <div className="panel row between"><div><h2>Plex is connected</h2><p className="soft">{d.url}</p></div><button className="btn quiet danger" onClick={() => setGone(true)}>Disconnect</button></div>
+    <div className="panel stack"><h2>Whose plays count for whom</h2><p className="soft">Plays by accounts without a user are ignored.</p><div className="rows">{d.accounts.map((a: any) => <div key={a.id}><span className="grow">{a.name}</span><select style={{ width: 200 }} aria-label={`User for ${a.name}`} value={a.userId ?? ''} onChange={(e) => map.mutate({ id: a.id, userId: Number(e.target.value) || null })}><option value="">Ignore</option>{users.data?.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}</select></div>)}</div></div>
+    <div className="panel stack"><h2>Instant updates</h2><p className="soft">History is read every 15 minutes. With Plex Pass, add this address under Settings, Webhooks in Plex to record plays at once, and to copy ratings.</p><Copy label="Webhook address" value={d.webhookUrl} /></div>
+    {gone && <Confirm title="Disconnect Plex?" text="New plays are no longer recorded. Your history stays." action="Disconnect" onYes={() => off.mutate()} onClose={() => setGone(false)} />}
+  </> : <>
+    <div className="panel stack"><h2>Connect with your Plex account</h2><p className="soft">Signs in on plex.tv and finds your server.</p>{servers ? (servers.length ? <div className="rows">{servers.map((s) => <div key={s.token + s.name}><span className="grow">{s.name}</span><button className="btn main" disabled={connect.isPending} onClick={() => connect.mutate({ urls: s.urls, token: s.token })}>{connect.isPending ? 'Connecting…' : 'Use this server'}</button></div>)}</div> : <p className="bad">That account does not own a Plex server.</p>) : <div><button className="btn main" disabled={!!pin} onClick={() => void begin()}>{pin ? 'Waiting for Plex…' : 'Sign in with Plex'}</button></div>}</div>
+    <Form onSubmit={() => connect.mutate({ urls: [f.url], token: f.token })} busy={connect.isPending} label="Connect"><h2>Or enter the details</h2><p className="soft">This never contacts plex.tv.</p><Field label="Server address"><input type="url" required placeholder="http://192.168.1.10:32400" value={f.url} onChange={(e) => set({ url: e.target.value })} /></Field><Field label="Token"><input type="password" required autoComplete="off" value={f.token} onChange={(e) => set({ token: e.target.value })} /></Field></Form>
+  </>}</Load>;
+}
+
+function Users({ me }: { me: User }) {
+  const q = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('users') });
+  const [f, set] = useForm({ username: '', password: '', role: 'user' });
+  const [gone, setGone] = useState<User>(), [reset, setReset] = useState<User>(), [pw, setPw] = useState('');
+  const add = useAct(() => post('users', f), () => { say(`${f.username} can sign in now`); set({ username: '', password: '' }); });
+  const edit = useAct(({ id, ...b }: any) => api(`users/${id}`, 'PATCH', b), 'Saved');
+  const remove = useAct((u: User) => del(`users/${u.id}`), 'User deleted');
+  return <><div className="panel scroll"><Load q={q}>{(d) => <table className="table"><thead><tr><th>User</th><th>Role</th><th /></tr></thead><tbody>{d.map((u) => <tr key={u.id}><td><b>{u.username}</b>{u.disabled && <span className="bad"> disabled</span>}</td><td><select style={{ width: 140 }} aria-label={`Role of ${u.username}`} value={u.role} onChange={(e) => edit.mutate({ id: u.id, role: e.target.value })}><option value="user">User</option><option value="admin">Administrator</option></select></td><td>{u.id !== me.id && <div className="row"><button className="btn quiet" onClick={() => { setPw(''); setReset(u); }}>Set password</button><button className="btn quiet" onClick={() => edit.mutate({ id: u.id, disabled: !u.disabled })}>{u.disabled ? 'Enable' : 'Disable'}</button><button className="btn quiet danger" onClick={() => setGone(u)}>Delete</button></div>}</td></tr>)}</tbody></table>}</Load></div>
+    <Form onSubmit={() => add.mutate()} busy={add.isPending} label="Add user"><h2>Add someone</h2><div className="two"><Field label="Username"><input required autoComplete="off" value={f.username} onChange={(e) => set({ username: e.target.value })} /></Field><Field label="Password" hint="At least 10 characters."><input type="password" required minLength={10} autoComplete="new-password" value={f.password} onChange={(e) => set({ password: e.target.value })} /></Field></div></Form>
+    {reset && <Dialog title={`New password for ${reset.username}`} onClose={() => setReset(undefined)}><form className="stack" onSubmit={(e) => { e.preventDefault(); edit.mutate({ id: reset.id, password: pw }); setReset(undefined); }}><Field label="Password" hint="At least 10 characters. They are signed out everywhere."><input type="password" required minLength={10} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field><div><button className="btn main">Set password</button></div></form></Dialog>}
+    {gone && <Confirm title={`Delete ${gone.username}?`} text="Their history, ratings and lists are deleted too. It cannot be undone." action="Delete user" onYes={() => remove.mutate(gone)} onClose={() => setGone(undefined)} />}</>;
+}
+
+const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api('settings') });
+const SignOn = () => { const q = useSettings(); return <Load q={q}>{(d) => <SignOnForm s={d.oidc} />}</Load>; };
+function SignOnForm({ s }: { s: any }) {
+  const [f, set] = useForm({ issuer: s.issuer, clientId: s.clientId, clientSecret: '', name: s.name, scopes: s.scopes, autoCreate: s.autoCreate, adminGroup: s.adminGroup, allowedGroup: s.allowedGroup, disableLocalLogin: s.disableLocalLogin });
+  const save = useAct(() => put('settings/oidc', f), () => { say('Single sign-on saved'); void client.invalidateQueries({ queryKey: ['auth'] }); });
+  const text = (k: keyof typeof f, label: string, hint?: string, extra: object = {}) => <Field label={label} hint={s.fromEnvironment.includes(k) ? 'Set by the environment.' : hint}><input disabled={s.fromEnvironment.includes(k)} value={String(f[k])} onChange={(e) => set({ [k]: e.target.value })} {...extra} /></Field>;
+  return <Form onSubmit={() => save.mutate()} busy={save.isPending}><h2>OpenID Connect</h2><p className="soft">Works with Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Google and any other OpenID Connect provider. Register this redirect address there:</p><Copy label="Redirect address" value={s.redirectUri} />
+    {text('issuer', 'Issuer address', 'Leave empty to turn single sign-on off.', { type: 'url', placeholder: 'https://auth.example.com/application/o/curatarr/' })}<div className="two">{text('clientId', 'Client ID')}{text('clientSecret', 'Client secret', s.hasClientSecret ? 'Leave empty to keep the saved secret.' : 'Empty for public clients.', { type: 'password', autoComplete: 'off' })}</div><div className="two">{text('name', 'Button label')}{text('scopes', 'Scopes')}</div><div className="two">{text('allowedGroup', 'Only allow this group', 'Optional. Needs a groups claim.')}{text('adminGroup', 'Administrators group', 'Optional. Members become administrators at sign-in; others become users.')}</div>
+    <Check_ label="Create an account the first time someone signs in" value={f.autoCreate} onChange={(autoCreate) => set({ autoCreate })} /><Check_ label="Turn off password sign-in" hint="An administrator has to be linked first, from their profile." value={f.disableLocalLogin} onChange={(disableLocalLogin) => set({ disableLocalLogin })} /></Form>;
+}
+const Services = () => { const q = useSettings(); return <Load q={q}>{(d) => <ServicesForm d={d} />}</Load>; };
+function ServicesForm({ d }: { d: any }) {
+  const [key, setKey] = useState(''), [v, setV] = useForm({ apiKey: '', pin: '' }), [t, set] = useForm({ clientId: d.trakt.clientId, clientSecret: '' });
+  const tmdb = useAct((apiKey: string) => put('settings/tmdb', { apiKey }), () => { setKey(''); say(key ? 'Saved. Matching has started.' : 'Key removed'); });
+  const tvdb = useAct((b: object) => put('settings/tvdb', b), () => { setV({ apiKey: '', pin: '' }); say(v.apiKey ? 'Saved. Episodes are being updated.' : 'Key removed'); });
+  const trakt = useAct(() => put('settings/trakt', t), 'Saved');
+  const link = (href: string, text: string) => <a href={href} target="_blank" rel="noreferrer">{text}</a>;
+  const saved = (remove: () => void) => <>A key is saved. <button type="button" className="chip" onClick={remove}>Remove it</button></>;
+  return <><p className="soft">TMDB and TVDB are the main sources for title details. Each key is tested before it is saved. If a service is down, Curatarr uses what it already has, then Sonarr, Radarr and TVmaze.</p>
+    <Form onSubmit={() => tmdb.mutate(key)} busy={tmdb.isPending}><h2>TMDB</h2><p className="soft">Posters, summaries, languages, countries, and the IDs Radarr and Sonarr need. Keys are free in your {link('https://www.themoviedb.org/settings/api', 'TMDB account settings')}.</p><Field label="API key or read token" hint={d.tmdb.hasApiKey ? saved(() => tmdb.mutate('')) : undefined}><input type="password" required autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></Field></Form>
+    <Form onSubmit={() => tvdb.mutate(v)} busy={tvdb.isPending}><h2>TVDB</h2><p className="soft">Episodes, numbered the same way as in Sonarr. Get a key on the {link('https://thetvdb.com/api-information', 'TVDB API page')}.</p><div className="two"><Field label="API key" hint={d.tvdb.hasApiKey ? saved(() => tvdb.mutate({ apiKey: '' })) : undefined}><input type="password" required autoComplete="off" value={v.apiKey} onChange={(e) => setV({ apiKey: e.target.value })} /></Field><Field label="Subscriber PIN" hint="Only if your key needs one."><input type="password" autoComplete="off" value={v.pin} onChange={(e) => setV({ pin: e.target.value })} /></Field></div></Form>
+    <Form onSubmit={() => trakt.mutate()} busy={trakt.isPending}><h2>Trakt</h2><p className="soft">Lets users copy their account with a sign-in, not a file. Create an app on Trakt with the redirect address urn:ietf:wg:oauth:2.0:oob.</p><div className="two"><Field label="Client ID"><input value={t.clientId} onChange={(e) => set({ clientId: e.target.value })} /></Field><Field label="Client secret" hint={d.trakt.hasClientSecret ? 'Leave empty to keep the saved secret.' : undefined}><input type="password" autoComplete="off" value={t.clientSecret} onChange={(e) => set({ clientSecret: e.target.value })} /></Field></div></Form></>;
+}
+function System() {
+  const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api('jobs'), refetchInterval: 3000 }), sys = useQuery({ queryKey: ['system'], queryFn: () => api('system') }), cfg = useSettings();
+  const run = useAct((t: string) => post(`jobs/${t}/run`)), keep = useAct((n: number) => put('settings/backups', { keep: n }), 'Saved');
+  const every = (m: number) => (m >= 1440 ? 'daily' : m >= 60 ? `every ${m / 60 === 1 ? 'hour' : `${m / 60} hours`}` : `every ${m} minutes`);
+  return <><div className="panel stack"><h2>Scheduled work</h2><Load q={jobs}>{(d) => <div className="rows">{d.schedules.map((s: any) => { const busy = s.last?.status === 'running' || s.last?.status === 'queued'; return <div key={s.type}><div className="grow"><b>{s.label}</b> <span className="small soft">{every(s.everyMinutes)}</span><p className={`small ${s.last?.status === 'failed' ? 'bad' : 'soft'}`}>{!s.enabled ? 'Not set up' : busy ? s.last.message ?? 'Starting' : s.last?.status === 'failed' ? s.last.error : s.last ? `Finished ${fmtAgo(s.last.finishedAt)}` : 'Not run yet'}{s.last?.result?.warnings?.map((w: string) => <span key={w} className="bad"><br />{w}</span>)}</p></div><button className="btn" disabled={busy || !s.enabled} onClick={() => run.mutate(s.type)}>{busy ? 'Running' : 'Run now'}</button></div>; })}</div>}</Load></div>
+    <Load q={sys}>{(d) => <><div className="panel stack"><h2>Backups</h2><p className="soft">Each one holds all users, history, lists and settings. Also keep a copy of secret.key, or your SECRET_KEY, as saved credentials cannot be read without it.</p>{d.backups.length > 0 && <div className="rows">{d.backups.map((b: any) => <div key={b.name}><span className="grow num">{new Date(b.createdAt).toLocaleString()}</span><span className="small soft">{bytes(b.size)}</span><a className="btn quiet" href={`/api/v1/backups/${b.name}`}>Download</a></div>)}</div>}{cfg.data && <label className="row small">Keep the last <input type="number" style={{ width: 80 }} min={1} max={365} defaultValue={cfg.data.backups.keep} onBlur={(e) => Number(e.target.value) !== cfg.data.backups.keep && keep.mutate(Number(e.target.value))} /> backups</label>}</div>
+      <p className="small soft num">Curatarr {d.version}. {num(d.titles)} titles in a {bytes(d.databaseBytes)} database at {d.dataDir}. Catalogue data courtesy of IMDb (imdb.com), used with permission. This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata provided by <a href="https://thetvdb.com" target="_blank" rel="noreferrer">TheTVDB</a>. Please consider adding missing information or subscribing. Backup episode data from TVmaze.</p></>}</Load></>;
+}

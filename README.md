@@ -1,0 +1,179 @@
+# Curatarr
+
+Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One container, one data folder.
+
+- **Track** what you watch by hand, from Plex, or through an API.
+- **Build lists** from rules: genre, year, rating, votes, language, country, runtime, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
+- **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
+- **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
+- **Look back** with a day-by-day viewing history, and your top genres and shows.
+- **Sign in** with a password or any OpenID Connect provider. Several users, each with their own history.
+
+## Deploy
+
+The image is `ghcr.io/nipun24/curatarr`, for x86 (`linux/amd64`) and ARM (`linux/arm64`). Docker picks the right one.
+
+### With Docker Compose
+
+Save this as `docker-compose.yml` in a new folder:
+
+```yaml
+services:
+  curatarr:
+    image: ghcr.io/nipun24/curatarr:latest
+    container_name: curatarr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Etc/UTC
+    volumes:
+      - ./config:/config
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 20s
+```
+
+Set `PUID` and `PGID` to the user that should own the files (`id` shows yours), and start it:
+
+```bash
+docker compose up -d
+```
+
+### With docker run
+
+```bash
+docker run -d --name curatarr --restart unless-stopped -p 8484:8484 -e PUID=1000 -e PGID=1000 -v ./config:/config ghcr.io/nipun24/curatarr:latest
+```
+
+### First start
+
+Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 300 MB and builds its catalogue, which takes a few minutes. Allow 1 GB of disk space and 1 GB of memory.
+
+Then add your TMDB and TVDB keys under Settings, Services.
+
+### Update
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+The database is upgraded on start. Going back to an older version needs a backup from before the upgrade.
+
+| Tag | What you get |
+| --- | --- |
+| `latest` | The newest build of the main branch |
+| `1.0.0`, `1.0` | A fixed release |
+| `sha-…` | One exact build, to go back to |
+
+### Build it yourself
+
+```bash
+git clone https://github.com/nipun24/curatarr.git && cd curatarr && docker compose up -d --build
+```
+
+## What it depends on
+
+The catalogue, search, lists and history all live in your own database. These sources fill it:
+
+| Source | Used for | Account | If it disappears |
+| --- | --- | --- | --- |
+| IMDb datasets | Titles, ratings, votes | None | The last copy stays in use. New titles stop arriving. |
+| TMDB | IDs, posters, summaries, languages, countries | Free key | What was fetched stays in use. |
+| TVDB | Episodes | Key | What was fetched stays in use, then the next source. |
+| Sonarr, Radarr | The same details, when TMDB or TVDB has no answer | Yours | The next source is used. |
+| TVmaze | Episodes and show posters, as a backup | None | Season and episode numbers come from IMDb. |
+| Trakt | Copying an account without a file | Optional app | Upload the export file. |
+
+**Add your keys** under Settings, Services. Once a TMDB key is saved, Curatarr works through the catalogue in the background: titles you use first, then the rest by popularity. The full catalogue takes about eight hours, and everything works in the meantime. It carries on after a restart.
+
+Without keys, Curatarr still runs. It starts with an ID map that ships with the app, made from Wikidata's public data, but titles released later get no TMDB or TVDB ID, language or country until you add a TMDB key.
+
+Posters are stored locally once fetched. Linked lists keep their last good contents when the source fails or suddenly returns nothing.
+
+The IMDb datasets are [licensed for personal and non-commercial use](https://developer.imdb.com/non-commercial-datasets/).
+
+## Import
+
+Upload an export on the Import page. Curatarr reads it and shows what it would add, without saving anything. Titles the catalogue cannot place are looked up on TMDB or TVDB, if you added a key. **Check matches** lists best guesses and titles that were not found, where you can pick the right one or leave an entry out. Then choose **Import**.
+
+**Undo import** removes what it added and puts back the ratings and watchlist entries it replaced. Anything you changed since then is kept. A preview nobody acts on is deleted after 14 days.
+
+## Connect Sonarr and Radarr
+
+**Feed address.** Open a list, choose **Use in Radarr** or **Use in Sonarr**, and copy the address. In Radarr add a *StevenLu Custom* or *Custom Lists* import list; in Sonarr, a *Custom List*.
+
+**Direct.** Add the app under Settings, then switch it on for a list. Curatarr checks every hour, adds at most the number you set, and skips titles on the app's exclusion list. Each title is added once, so anything you delete stays deleted.
+
+## Plex
+
+Connect under Settings, with a Plex sign-in or a server address and token. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once. A play you delete in Curatarr stays deleted, even though Plex still has it.
+
+## Single sign-on
+
+Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` with your provider, then fill in Settings, Single sign-on, or use the variables below. Link existing accounts from their profile page. GitHub does not offer OpenID Connect sign-in, so it needs a provider such as Authentik in between.
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PUID`, `PGID` | `1000` | Owner of the files in `/config` |
+| `PUBLIC_URL` | | The address you open, such as `https://curatarr.example.com`. Set it behind a proxy. |
+| `TRUST_PROXY` | `false` | `true`, or the proxy's address. Needed for correct sign-in rate limits behind a proxy. |
+| `SECRET_KEY` | generated | Encrypts stored credentials. Without it, a key is kept in `/config/secret.key`. |
+| `CATALOG_MIN_VOTES` | `10` | Titles with fewer IMDb votes are left out, unless new or tracked |
+| `ALLOW_PRIVATE_LIST_URLS` | `false` | Lets linked lists use addresses on your own network |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | | Single sign-on |
+| `OIDC_NAME`, `OIDC_SCOPES`, `OIDC_AUTO_CREATE`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP`, `DISABLE_LOCAL_LOGIN` | | Single sign-on options |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL` | | Point at a mirror |
+
+`SECRET_KEY` and `OIDC_CLIENT_SECRET` also accept a `_FILE` form for Docker secrets.
+
+## Look after it
+
+**Back up.** A compact backup is written to `/config/backups` every day, and seven are kept. Copy that folder and `/config/secret.key` somewhere else.
+
+**Restore.** Stop the container, delete `curatarr.db-wal` and `curatarr.db-shm`, put the backup in place as `/config/curatarr.db`, and start it. The catalogue refills itself.
+
+**Upgrade.** See [Update](#update).
+
+**Locked out.**
+
+```bash
+docker exec curatarr curatarr reset-password alice
+```
+
+```bash
+docker exec curatarr curatarr enable-local-login
+```
+
+## API
+
+Create a key on your profile page and send it as `X-Api-Key`. To record a viewing from Tautulli, Jellyfin or a script:
+
+```bash
+curl -X POST https://curatarr.example.com/api/v1/scrobble -H 'X-Api-Key: KEY' -H 'Content-Type: application/json' -d '{"type":"episode","tvdb":81189,"season":1,"episode":1}'
+```
+
+For episodes, send the IDs of the show. `GET /healthz` reports health.
+
+## Develop
+
+Needs Node 24 or later.
+
+```bash
+npm ci --ignore-scripts
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm run dev:web
+```
+
+`npm test` runs the suite against local stand-ins for Plex, Sonarr, Radarr and a sign-on provider. [docs/architecture.md](docs/architecture.md) explains how the parts fit together.

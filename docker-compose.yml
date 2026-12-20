@@ -1,0 +1,20 @@
+services:
+  curatarr:
+    image: ghcr.io/nipun24/curatarr:latest
+    build: . # only used with --build; remove it to always pull the image
+    container_name: curatarr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Etc/UTC
+      # The address you open in the browser. Needed for single sign-on and behind a reverse proxy.
+      # PUBLIC_URL: https://curatarr.example.com
+      # TRUST_PROXY: "true"
+    volumes:
+      - ./config:/config
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 20s

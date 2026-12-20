@@ -1,0 +1,160 @@
+import { beforeAll, expect, test } from 'vitest';
+import { admin, boot, mock, seedCatalog } from './helpers.ts';
+
+let down = false, broken = '';
+const movie = (id: number, imdb: string, o: object = {}) => ({ id, imdb_id: imdb, overview: `About ${id}`, poster_path: `/${id}.jpg`, original_language: 'en', origin_country: ['US'], runtime: 100, ...o });
+const MOVIES = [movie(278, 'tt0111161'), movie(194, 'tt0211915', { original_language: 'fr', origin_country: ['FR', 'DE'] }), movie(438631, 'tt1160419'), movie(841, 'tt0087182', { original_language: 'cn' }), movie(5, 'tt7777777')];
+const SHOWS = [{ id: 1396, imdb: 'tt0903747', tvdb: 81189 }, { id: 2996, imdb: 'tt0290978', tvdb: 78107 }];
+const tmdb = await mock((r) => {
+  const u = new URL(r.url, 'http://x');
+  if (u.searchParams.get('api_key') !== 'good' && r.headers.authorization !== `Bearer ${'t'.repeat(50)}`) return { status: 401, body: {} };
+  if (down) return { status: 500, body: {} };
+  if (u.pathname === '/configuration') return { body: {} };
+  if (broken && u.pathname.includes(broken)) return { status: 500, body: {} };
+  const [, what, id] = u.pathname.split('/');
+  if (what === 'movie') { const m = MOVIES.find((x) => x.id === Number(id)); return m && { body: m }; }
+  if (what === 'tv') { const s = SHOWS.find((x) => x.id === Number(id)); return s && { body: { id: s.id, status: 'Ended', overview: 'TMDB summary', poster_path: '/tv.jpg', original_language: 'en', origin_country: ['GB'], seasons: [], external_ids: { imdb_id: s.imdb, tvdb_id: s.tvdb } } }; }
+  if (what === 'search') { const q = u.searchParams.get('query'); return { body: { results: q === 'Fabulous Amelie' ? [{ id: 194, title: 'Amélie', release_date: '2001-04-25', vote_count: 9 }] : q === 'Old Duna' ? [{ id: 841, title: 'Dune', release_date: '1984-12-14', vote_count: 9 }] : [] } }; }
+  if (what === 'find') {
+    const by = u.searchParams.get('external_source');
+    return { body: { movie_results: MOVIES.filter((m) => m.imdb_id === id).map(({ id }) => ({ id })), tv_results: SHOWS.filter((s) => (by === 'tvdb_id' ? String(s.tvdb) : s.imdb) === id).map(({ id }) => ({ id })) } };
+  }
+  return undefined;
+});
+let token = 'one', tvdbDown = false;
+const tvdb = await mock((r) => {
+  if (r.url === '/login') { const b = JSON.parse(r.body); return b.apikey === 'vk' && b.pin === '12' ? { body: { data: { token } } } : { status: 401, body: {} }; }
+  if (r.headers.authorization !== `Bearer ${token}`) return { status: 401, body: {} };
+  if (tvdbDown) return { status: 500, body: {} };
+  if (r.url.startsWith('/search/remoteid/tt0903747')) return { body: { data: [{ movie: { id: 1 } }, { series: { id: 81189 } }] } };
+  if (r.url.startsWith('/series/555/extended')) return { body: { data: { id: 555, firstAired: '2005-03-24', remoteIds: [] } } };
+  if (r.url.startsWith('/search/remoteid/tt0386676')) return { body: { data: [{ series: { id: 73244 } }] } };
+  if (r.url.startsWith('/series/81189/extended')) return { body: { data: { id: 81189, status: { name: 'Ended' }, overview: 'original', image: '/banners/p.jpg', translations: { overviewTranslations: [{ language: 'eng', overview: 'TVDB summary' }] } } } };
+  const page = r.url.match(/^\/series\/81189\/episodes\/official\/eng\?page=(\d)/)?.[1];
+  const e = (id: number, seasonNumber: number, number: number, aired: string | null) => ({ id, seasonNumber, number, name: `E${number}`, aired, runtime: 45 });
+  if (page === '0') return { body: { data: { episodes: [e(1, 0, 1, null), e(2, 1, 1, '2008-01-20'), e(3, 1, 2, '2008-01-27')] }, links: { next: 'more' } } };
+  if (page === '1') return { body: { data: { episodes: [e(4, 1, 3, null)] }, links: { next: null } } };
+  return undefined;
+});
+
+const t = await boot({ TMDB_URL: tmdb.url, TVDB_URL: tvdb.url });
+let c: Awaited<ReturnType<typeof admin>>;
+beforeAll(async () => { c = await admin(t); await seedCatalog(t); });
+const row = (imdb: string) => t.get<any>('SELECT * FROM titles WHERE imdb_id = ?', imdb);
+const match = async () => { const { enqueue } = await import('../src/jobs.ts'); const j = enqueue('titles.match'); await t.idle(); return t.job(j.id); };
+
+test('a wrong key is refused before it is saved', async () => {
+  expect((await c.put('settings/tmdb', { apiKey: 'bad' })).json.error).toMatch(/TMDB did not accept/);
+  expect((await c.put('settings/tvdb', { apiKey: 'vk' })).json.error).toMatch(/subscriber PIN/);
+  expect((await c.get('settings')).json).toMatchObject({ tmdb: { hasApiKey: false }, tvdb: { hasApiKey: false } });
+});
+
+test('TMDB fills in and corrects IDs, languages and countries', async () => {
+  t.run("UPDATE titles SET tmdb_id = 5 WHERE imdb_id = 'tt1160419'"); // an ID that belongs to another film
+  t.run("UPDATE titles SET tmdb_id = 999 WHERE imdb_id = 'tt9000001'"); // and one TMDB has never heard of
+  broken = '/movie/278';
+  expect((await c.put('settings/tmdb', { apiKey: 'good' })).status).toBe(200);
+  await t.idle();
+  const j = t.get<any>("SELECT * FROM jobs WHERE type = 'titles.match'");
+  expect(JSON.parse(j.result)).toEqual({ checked: 7, matched: 5, failed: 1 }); // one broken answer does not stop the rest
+  broken = '';
+  expect(row('tt1160419')).toMatchObject({ tmdb_id: 438631, languages: '|en|', countries: '|US|', overview: 'About 438631', poster_url: 'https://image.tmdb.org/t/p/w500/438631.jpg' });
+  expect(row('tt9000001').tmdb_id).toBeNull();
+  expect(row('tt0211915')).toMatchObject({ languages: '|fr|', countries: '|DE|FR|' });
+  expect(row('tt0087182').languages).toBe('|zh|');
+  expect(row('tt0290978')).toMatchObject({ tmdb_id: 2996, tvdb_id: 78107, countries: '|GB|' }); // TVDB's ID comes from TMDB too
+  expect(t.all("SELECT 1 FROM titles WHERE tmdb_synced_at IS NULL")).toEqual([]);
+  // Nothing from the shipped map is left on a title TMDB does not have.
+  expect(row('tt0386676')).toMatchObject({ tmdb_id: null, tvdb_id: null, languages: '', countries: '' });
+
+  const asked = tmdb.seen.length;
+  expect((await match()).result.checked).toBe(0); // nothing is asked for twice
+  expect(tmdb.seen.length).toBe(asked);
+  await seedCatalog(t); // and the shipped map does not overwrite what TMDB said
+  expect(row('tt0903747').countries).toBe('|GB|');
+  expect(row('tt0386676')).toMatchObject({ tvdb_id: null, languages: '' });
+});
+
+test('matching stops when TMDB is down, and carries on later', async () => {
+  t.run('UPDATE titles SET tmdb_synced_at = NULL');
+  const { saveSettings } = await import('../src/settings.ts');
+  saveSettings('tmdb', { apiKey: 'revoked' });
+  const refused = await match();
+  expect(refused).toMatchObject({ status: 'failed', error: 'TMDB did not accept the key' });
+  expect(row('tt1160419').tmdb_id).toBe(438631);
+  expect((await c.put('settings/tmdb', { apiKey: 't'.repeat(50) })).status).toBe(200); // a read token works as well
+  await t.idle();
+  expect(t.all('SELECT 1 FROM titles WHERE tmdb_synced_at IS NULL')).toEqual([]);
+});
+
+test('an import looks up online what the catalogue cannot place', async () => {
+  t.run("UPDATE titles SET tvdb_id = NULL WHERE imdb_id = 'tt0290978'");
+  const up = await t.upload(c, 'x.csv', 'title,year,tvdb_id,season,episode,watched_at\nFabulous Amelie,2001,,,,2020-01-01\nOld Duna,,,,,2020-01-01\nNothing Like It,2001,,,,2020-01-01\nThe Office UK,,78107,1,1,2020-01-01');
+  await t.idle();
+  const i = (await c.get(`imports/${up.json.id}`)).json;
+  expect(i.summary).toMatchObject({ plays: 3, titles: { found: 2, guess: 1, none: 1, new: 0 } });
+  await c.post(`imports/${i.id}/apply`);
+  await t.idle();
+  expect((await c.get(`imports/${i.id}`)).json.report).toMatchObject({ plays: 3, skippedCount: 1 });
+  const seen = t.all<any>('SELECT t.imdb_id i FROM plays p JOIN titles t ON t.id = p.title_id ORDER BY 1').map((x) => x.i);
+  expect(seen).toEqual(['tt0087182', 'tt0211915', 'tt0290978']);
+  expect(row('tt0290978').tvdb_id).toBe(78107); // and the show is found by its ID next time
+
+  down = true; // an outage only means fewer matches
+  const again = await t.upload(c, 'y.csv', 'title,year,watched_at\nFabulous Amelie,2001,2020-01-01\nDune,2021,2020-01-01');
+  await t.idle();
+  down = false;
+  expect((await c.get(`imports/${again.json.id}`)).json).toMatchObject({ status: 'ready', summary: { plays: 1, titles: { none: 1, name: 1 } } });
+});
+
+test('TVDB supplies episodes and TMDB the summary', async () => {
+  const bb = row('tt0903747').id;
+  t.run("INSERT INTO episodes (title_id, season, number, air_date) VALUES (?, 1, 1, '2008-01-21T02:00:00.000Z')", bb);
+  t.run('UPDATE titles SET tvdb_id = NULL WHERE id = ?', bb);
+  expect((await c.put('settings/tvdb', { apiKey: 'vk', pin: '12' })).status).toBe(200);
+  await t.idle();
+  const { refreshShow } = await import('../src/metadata.ts');
+  expect(await refreshShow(row('tt0903747'))).toBe('TVDB');
+  expect(row('tt0903747')).toMatchObject({ tvdb_id: 81189, meta_source: 'TVDB', status: 'ended', overview: 'TMDB summary' });
+  expect(t.all('SELECT season, number, name, air_date, tvdb_id FROM episodes WHERE title_id = ? AND season = 1 ORDER BY number', bb)).toEqual([
+    { season: 1, number: 1, name: 'E1', air_date: '2008-01-21T02:00:00.000Z', tvdb_id: 2 }, // the exact time is kept
+    { season: 1, number: 2, name: 'E2', air_date: '2008-01-27', tvdb_id: 3 },
+    { season: 1, number: 3, name: 'E3', air_date: '9999-12-31', tvdb_id: 4 },
+  ]);
+  // An old TVDB ID that TMDB does not have is checked with TVDB, and stays only if TVDB knows it, or cannot be reached.
+  const office = async () => { t.run("UPDATE titles SET tvdb_id = 111, tmdb_synced_at = NULL WHERE imdb_id = 'tt0386676'"); await match(); return row('tt0386676').tvdb_id; };
+  expect(await office()).toBe(73244);
+  tvdbDown = true;
+  expect(await office()).toBe(111);
+  tvdbDown = false;
+  token = 'two'; // the old token runs out
+  expect(await refreshShow(row('tt0903747'))).toBe('TVDB');
+  tvdbDown = true;
+  await expect(refreshShow(row('tt0903747'))).rejects.toThrow(/500/);
+  expect(row('tt0903747').meta_source).toBe('TVDB'); // an outage keeps the episodes as they are
+  expect(t.all('SELECT 1 FROM episodes WHERE title_id = ? AND season = 1', bb)).toHaveLength(3);
+  tvdbDown = false;
+  // Two shows are called The Office. TVDB's year tells which one this is, although nothing links its ID to IMDb.
+  t.run("UPDATE titles SET tvdb_id = NULL WHERE title = 'The Office'");
+  t.run("UPDATE titles SET votes = 700000 WHERE imdb_id = 'tt0290978'");
+  const up = await t.upload(c, 'z.csv', 'title,tvdb_id,season,episode,watched_at\nThe Office,555,1,1,2020-01-01');
+  await t.idle();
+  expect((await c.get(`imports/${up.json.id}`)).json.summary.titles).toMatchObject({ found: 1, new: 0 });
+  await c.post(`imports/${up.json.id}/apply`);
+  await t.idle();
+  expect(t.all('SELECT 1 FROM plays WHERE title_id = ?', row('tt0386676').id)).toHaveLength(1);
+  expect(row('tt0386676').tvdb_id).toBe(73244); // the episode update that follows asks TVDB, whose answer wins over the file
+  // 777 no longer exists on TVDB. The name decides, and in 2003 only one of the two had started.
+  t.run("UPDATE titles SET tvdb_id = 78107 WHERE imdb_id = 'tt0290978'");
+  const old = await t.upload(c, 'tracking-prod-records-v2.csv', 'key,s_id,series_name,season_number,episode_number,created_at\nwatch-episode-1,777,The Office,1,2,2003-01-01 10:00:00');
+  await t.idle();
+  expect((await c.get(`imports/${old.json.id}/matches`)).json.items).toMatchObject([{ how: 'guess', match: { imdbId: 'tt0290978' } }]);
+  // Without TMDB, TVDB's own summary and poster are used.
+  await c.put('settings/tmdb', { apiKey: '' });
+  await refreshShow(row('tt0903747'));
+  expect(row('tt0903747')).toMatchObject({ overview: 'TVDB summary', poster_url: 'https://artworks.thetvdb.com/banners/p.jpg' });
+  const s = (await c.get('settings')).text;
+  expect(s).not.toContain('vk');
+  await c.put('settings/tvdb', { apiKey: '' });
+  expect((await c.get('settings')).json.tvdb).toEqual({ hasApiKey: false, hasPin: false });
+});

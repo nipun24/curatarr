@@ -1,0 +1,28 @@
+import { instances, syncArr } from './arr.ts';
+import { createBackup } from './backup.ts';
+import { catalogReady, runRefresh } from './catalog/index.ts';
+import { applyJob, readJob, tidyImports, traktJob } from './importers/index.ts';
+import { defineJob, enqueue } from './jobs.ts';
+import { refreshAll } from './lists.ts';
+import { refreshTracked } from './metadata.ts';
+import { syncPlex } from './plex.ts';
+import { getSettings } from './settings.ts';
+import { hasTmdb, matchTitles } from './sources.ts';
+
+export function registerJobs() {
+  defineJob('catalog.refresh', { label: 'Update the catalogue', everyMinutes: 24 * 60, handler: async (_p, c) => { const r = await runRefresh(c.progress); enqueue('lists.refresh'); return r; } });
+  defineJob('plex.sync', { label: 'Read Plex history', everyMinutes: 15, enabled: () => !!getSettings('plex').token, handler: (_p, c) => syncPlex(c.progress) });
+  defineJob('lists.refresh', { label: 'Refresh lists', everyMinutes: 6 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await refreshAll(c.progress); if (instances().length) enqueue('arr.sync'); return r; } });
+  defineJob('arr.sync', { label: 'Sync Sonarr and Radarr', everyMinutes: 60, enabled: () => instances().length > 0, handler: (_p, c) => syncArr(c.progress) });
+  defineJob('titles.match', { label: 'Match titles with TMDB', everyMinutes: 60, enabled: () => hasTmdb() && catalogReady(), handler: async (_p, c) => {
+    const r = await matchTitles(c);
+    if (r.matched >= 500) enqueue('lists.refresh'); // new languages and countries can change what fits
+    return r;
+  } });
+  defineJob('shows.refresh', { label: 'Update episodes', everyMinutes: 6 * 60, handler: (_p, c) => refreshTracked(c.progress) });
+  defineJob('backup', { label: 'Back up', everyMinutes: 24 * 60, handler: async () => { tidyImports(); return createBackup(); } });
+
+  defineJob('import.read', { label: 'Read an import', handler: readJob });
+  defineJob('import.trakt', { label: 'Read a Trakt account', handler: traktJob });
+  defineJob('import.apply', { label: 'Import', handler: applyJob });
+}

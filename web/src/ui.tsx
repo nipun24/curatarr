@@ -1,0 +1,117 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Bookmark, Check, HardDrive, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties, useLayoutEffect } from 'react';
+import { Link } from 'react-router';
+import { api, compact, put, refresh, type List, type Title } from './api.ts';
+
+// ---- Messages ----
+type Toast = { id: number; text: string; error?: boolean; undo?: () => void };
+let push: (t: Omit<Toast, 'id'>) => void = () => {};
+export const say = (text: string, undo?: () => void) => push({ text, undo });
+export const sayError = (e: unknown) => push({ text: e instanceof Error ? e.message : String(e), error: true });
+export function Toasts() {
+  const [items, set] = useState<Toast[]>([]);
+  useEffect(() => {
+    push = (t) => { const id = Math.random(); set((x) => [...x.slice(-2), { ...t, id }]); setTimeout(() => set((x) => x.filter((y) => y.id !== id)), t.error || t.undo ? 8000 : 3500); };
+  }, []);
+  const drop = (id: number) => set((x) => x.filter((y) => y.id !== id));
+  return <div className="toasts" role="status" aria-live="polite">{items.map((t) => (
+    <div key={t.id} className={`toast ${t.error ? 'err' : ''}`}>{t.text}{t.undo && <button onClick={() => { t.undo!(); drop(t.id); }}>Undo</button>}{t.error && <button aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button>}</div>
+  ))}</div>;
+}
+/** Runs an action, reports failures, and refreshes what is on screen. */
+export function useAct<A = void>(fn: (a: A) => Promise<any>, done?: string | ((r: any, a: A) => void)) {
+  return useMutation({ mutationFn: fn, onError: sayError, onSuccess: (r, a) => { void refresh(); if (typeof done === 'string') say(done); else done?.(r, a); } });
+}
+
+// ---- Small parts ----
+export const Field = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) => <label className="field">{label}{children}{hint && <small>{hint}</small>}</label>;
+export const Check_ = ({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) => (
+  <label className="check"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /><span>{label}{hint && <small>{hint}</small>}</span></label>
+);
+export const Head = ({ title, sub, children, level = 1 }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; level?: 1 | 2 }) => (
+  <div className="head"><div>{level === 1 ? <h1>{title}</h1> : <h2>{title}</h2>}{sub && <p>{sub}</p>}</div>{children && <div className="row">{children}</div>}</div>
+);
+export const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2><p>{text}</p>{children && <div className="row">{children}</div>}</div>;
+export function Failed({ error, retry }: { error: Error; retry: () => void }) { return <div className="notice err"><span className="grow">{error.message}</span><button className="btn" onClick={retry}>Try again</button></div>; }
+export function Load<T>({ q, children }: { q: { data?: T; error: Error | null; refetch: () => unknown }; children: (d: T) => ReactNode }) {
+  if (q.data !== undefined) return <>{children(q.data)}</>;
+  return q.error ? <Failed error={q.error} retry={() => void q.refetch()} /> : <p className="soft" role="status">Loading…</p>;
+}
+export const Seg = <T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) => (
+  <div className="seg" role="group" aria-label={label}>{options.map(([v, l]) => <button key={v} type="button" className={v === value ? 'active' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}</div>
+);
+export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
+  return <dialog ref={ref} className={wide ? 'wide' : undefined} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+    <div className="stack"><div className="row between"><h2>{title}</h2><button className="btn quiet icon" aria-label="Close" onClick={() => ref.current!.close()}><X size={18} /></button></div>{children}</div>
+  </dialog>;
+}
+export function Confirm({ title, text, action, onYes, onClose }: { title: string; text: string; action: string; onYes: () => void; onClose: () => void }) {
+  return <Dialog title={title} onClose={onClose}><p className="soft">{text}</p><div className="row"><button className="btn danger" onClick={() => { onYes(); onClose(); }}>{action}</button><button className="btn" onClick={onClose}>Keep it</button></div></Dialog>;
+}
+export function Copy({ value, label }: { value: string; label: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  // navigator.clipboard is missing on plain http, which is how many home servers run.
+  const copy = async () => { try { await navigator.clipboard.writeText(value); } catch { ref.current!.select(); document.execCommand('copy'); } say('Copied'); };
+  return <div className="copy"><input ref={ref} readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} /><button type="button" className="btn" onClick={() => void copy()}>Copy</button></div>;
+}
+export const useDebounced = <T,>(v: T, ms = 300) => { const [d, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]); return d; };
+export const useLists = () => useQuery({ queryKey: ['lists'], queryFn: () => api<List[]>('lists') });
+
+// ---- Titles ----
+const HUES = [348, 14, 32, 152, 176, 204, 232, 266, 300];
+export function Poster({ id, title, year, tiny }: { id: number; title: string; year?: number | null; tiny?: boolean }) {
+  const [state, set] = useState<'wait' | 'ok' | 'none'>('wait');
+  const hue = HUES[id % HUES.length];
+  return <span className={`poster ${tiny ? 'tiny' : ''}`} style={{ background: `hsl(${hue} 38% ${26 + (id % 3) * 4}%)` }}>
+    {state !== 'ok' && <span className="type" aria-hidden><b>{title}</b><i>{year}</i></span>}
+    {state !== 'none' && <img src={`/api/v1/titles/${id}/poster`} alt="" loading="lazy" style={{ opacity: state === 'ok' ? 1 : 0 }} onLoad={() => set('ok')} onError={() => set('none')} />}
+  </span>;
+}
+export function Card({ t, extra, why }: { t: Title; extra?: ReactNode; why?: (t: Title) => void }) {
+  const act = useAct(() => put(`titles/${t.id}/state`, { watchlist: !t.watchlist }), t.watchlist ? 'Taken off your watchlist' : 'On your watchlist');
+  return <div className="card">
+    <Link to={`/title/${t.id}`}>
+      <span style={{ position: 'relative', display: 'block' }}><Poster id={t.id} title={t.title} year={t.year} />
+        <span className="flags">{t.watched && <span className="flag" title="Watched"><Check size={15} strokeWidth={3} /></span>}{t.library && <span className="flag lib" title={t.library === 'available' ? 'In your library' : 'Monitored, not downloaded yet'} style={{ opacity: t.library === 'available' ? 1 : .6 }}><HardDrive size={14} /></span>}</span></span>
+      <div className="name">{t.title}</div>
+      <div className="meta num"><span>{t.year ?? 'No date'}</span>{t.rating && <span title={`${t.votes.toLocaleString()} votes`}>{t.rating.toFixed(1)} <span className="small">({compact(t.votes)})</span></span>}</div>
+    </Link>
+    {why && <button type="button" className="ask" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
+    {extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
+  </div>;
+}
+export const Grid = ({ items, extra, why }: { items: Title[]; extra?: (t: Title) => ReactNode; why?: (t: Title) => void }) => <div className="grid">{items.map((t) => <Card key={t.id} t={t} extra={extra?.(t)} why={why} />)}</div>;
+
+/**
+ * A show at a glance, one letter per episode: w watched, a aired, u upcoming. Each episode is a tick while there is room to tell
+ * them apart. Beyond that, each season is a bar filled by the share watched, and beyond that the whole show is one bar.
+ */
+export function Strip({ seasons }: { seasons: string[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  const total = seasons.join(''), n = seasons.length;
+  const count = (s: string) => { const watched = s.split('w').length - 1, aired = watched + s.split('a').length - 1; return { watched, aired }; };
+  const { watched, aired } = count(total);
+  const ticks = (width - 5 * (n - 1)) / total.length >= 4, bySeason = (width - 3 * (n - 1)) / n >= 7;
+  return <div ref={ref} className={`strip ${ticks ? '' : 'dense'}`} role="img" aria-label={`${watched} of ${aired} aired episodes watched`}>
+    {width > 0 && (ticks
+      ? seasons.map((s, i) => <span key={i} style={{ '--n': s.length } as CSSProperties}>{[...s].map((c, j) => <i key={j} className={c} />)}</span>)
+      : (bySeason ? seasons : [total]).map((s, i) => {
+        const c = count(s);
+        // A started season never looks empty, and an unfinished one never looks full.
+        const fill = !c.watched ? '0' : c.watched === c.aired ? '100%' : `clamp(2px, ${(c.watched / c.aired) * 100}%, calc(100% - 2px))`;
+        return <span key={i} className={c.aired ? '' : 'u'} style={{ '--n': s.length } as CSSProperties} title={`${bySeason && n > 1 ? `Season ${i + 1}: ` : ''}${c.aired ? `${c.watched} of ${c.aired} watched` : 'not aired yet'}`}><b style={{ width: fill }} /></span>;
+      }))}
+  </div>;
+}

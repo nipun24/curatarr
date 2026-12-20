@@ -1,0 +1,205 @@
+import Database from 'better-sqlite3';
+import path from 'node:path';
+import { config } from './config.ts';
+
+export type Db = Database.Database;
+export let db: Db;
+
+/** Append only. Never edit a migration that has shipped. */
+export const migrations: string[] = [
+  `
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL,
+    email TEXT, password_hash TEXT, role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+    disabled INTEGER NOT NULL DEFAULT 0, api_key_hash TEXT UNIQUE, created_at TEXT NOT NULL
+  );
+  CREATE TABLE identities (
+    issuer TEXT NOT NULL, subject TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+    created_at TEXT NOT NULL, PRIMARY KEY (issuer, subject)
+  );
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+    created_at TEXT NOT NULL, expires_at TEXT NOT NULL, user_agent TEXT
+  );
+  CREATE INDEX sessions_user ON sessions(user_id);
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  CREATE TABLE titles (
+    id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('movie','show')), type TEXT NOT NULL,
+    imdb_id TEXT UNIQUE, tmdb_id INTEGER, tvdb_id INTEGER, tvmaze_id INTEGER,
+    title TEXT NOT NULL, original_title TEXT, norm TEXT NOT NULL, norm_original TEXT,
+    year INTEGER, end_year INTEGER, runtime INTEGER, genres TEXT NOT NULL DEFAULT '',
+    languages TEXT NOT NULL DEFAULT '', countries TEXT NOT NULL DEFAULT '',
+    rating REAL, votes INTEGER NOT NULL DEFAULT 0, weighted REAL NOT NULL DEFAULT 0, trend REAL NOT NULL DEFAULT 0,
+    status TEXT, overview TEXT, poster_url TEXT, poster_checked_at TEXT,
+    meta_source TEXT, meta_refreshed_at TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX titles_tmdb ON titles(tmdb_id, kind) WHERE tmdb_id IS NOT NULL;
+  CREATE INDEX titles_tvdb ON titles(tvdb_id) WHERE tvdb_id IS NOT NULL;
+  CREATE INDEX titles_norm ON titles(norm, kind);
+  CREATE INDEX titles_norm_original ON titles(norm_original, kind) WHERE norm_original IS NOT NULL;
+  CREATE INDEX titles_votes ON titles(kind, votes DESC);
+  CREATE INDEX titles_weighted ON titles(kind, weighted DESC);
+  CREATE INDEX titles_trend ON titles(kind, trend DESC);
+  CREATE INDEX titles_year ON titles(kind, year DESC);
+  CREATE VIRTUAL TABLE titles_fts USING fts5(title, original_title, content='titles', content_rowid='id',
+    tokenize="unicode61 remove_diacritics 2", prefix='2 3');
+  CREATE TRIGGER titles_ai AFTER INSERT ON titles BEGIN
+    INSERT INTO titles_fts(rowid, title, original_title) VALUES (new.id, new.title, new.original_title); END;
+  CREATE TRIGGER titles_ad AFTER DELETE ON titles BEGIN
+    INSERT INTO titles_fts(titles_fts, rowid, title, original_title) VALUES ('delete', old.id, old.title, old.original_title); END;
+  CREATE TRIGGER titles_au AFTER UPDATE OF title, original_title ON titles
+    WHEN old.title IS NOT new.title OR old.original_title IS NOT new.original_title BEGIN
+    INSERT INTO titles_fts(titles_fts, rowid, title, original_title) VALUES ('delete', old.id, old.title, old.original_title);
+    INSERT INTO titles_fts(rowid, title, original_title) VALUES (new.id, new.title, new.original_title); END;
+
+  -- One row once a refresh has finished. Left out of backups, so a restored database knows its catalogue is incomplete.
+  CREATE TABLE catalog_state (id INTEGER PRIMARY KEY CHECK (id = 1), refreshed_at TEXT NOT NULL);
+
+  CREATE TABLE episodes (
+    id INTEGER PRIMARY KEY, title_id INTEGER NOT NULL REFERENCES titles ON DELETE CASCADE,
+    season INTEGER NOT NULL, number INTEGER NOT NULL, name TEXT, overview TEXT, air_date TEXT, runtime INTEGER,
+    imdb_id TEXT, tvdb_id INTEGER, UNIQUE (title_id, season, number)
+  );
+  CREATE INDEX episodes_air ON episodes(air_date);
+  CREATE INDEX episodes_tvdb ON episodes(tvdb_id) WHERE tvdb_id IS NOT NULL;
+  CREATE INDEX episodes_imdb ON episodes(imdb_id) WHERE imdb_id IS NOT NULL;
+
+  CREATE TABLE plays (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+    title_id INTEGER NOT NULL REFERENCES titles, episode_id INTEGER REFERENCES episodes,
+    watched_at TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX plays_user_time ON plays(user_id, watched_at DESC);
+  CREATE INDEX plays_item ON plays(user_id, title_id, episode_id);
+  CREATE INDEX plays_episode ON plays(episode_id);
+  CREATE INDEX plays_title ON plays(title_id);
+
+  CREATE TABLE user_titles (
+    user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles,
+    watchlisted_at TEXT, followed_at TEXT, dropped_at TEXT, rating INTEGER CHECK (rating BETWEEN 1 AND 10), rated_at TEXT,
+    PRIMARY KEY (user_id, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX user_titles_title ON user_titles(title_id);
+
+  CREATE TABLE lists (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL CHECK (mode IN ('smart','static','remote')),
+    kind TEXT NOT NULL CHECK (kind IN ('movie','show')), rules TEXT, url TEXT, shared INTEGER NOT NULL DEFAULT 0,
+    feed_token TEXT NOT NULL UNIQUE, refreshed_at TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX lists_user ON lists(user_id);
+  CREATE TABLE list_items (
+    list_id INTEGER NOT NULL REFERENCES lists ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles,
+    position INTEGER NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (list_id, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX list_items_title ON list_items(title_id);
+
+  CREATE TABLE arr_instances (
+    id INTEGER PRIMARY KEY, type TEXT NOT NULL CHECK (type IN ('sonarr','radarr')), name TEXT NOT NULL,
+    url TEXT NOT NULL, api_key TEXT NOT NULL, quality_profile_id INTEGER, root_folder TEXT,
+    monitored INTEGER NOT NULL DEFAULT 1, search_on_add INTEGER NOT NULL DEFAULT 0,
+    minimum_availability TEXT NOT NULL DEFAULT 'released', tags TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1, synced_at TEXT, error TEXT
+  );
+  CREATE TABLE arr_library (
+    instance_id INTEGER NOT NULL REFERENCES arr_instances ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles,
+    arr_id INTEGER NOT NULL, slug TEXT, has_file INTEGER NOT NULL, monitored INTEGER NOT NULL, PRIMARY KEY (instance_id, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX arr_library_title ON arr_library(title_id);
+  CREATE TABLE arr_pushes (
+    instance_id INTEGER NOT NULL REFERENCES arr_instances ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles,
+    list_id INTEGER, status TEXT NOT NULL, error TEXT, attempts INTEGER NOT NULL DEFAULT 1, pushed_at TEXT NOT NULL,
+    PRIMARY KEY (instance_id, title_id)
+  ) WITHOUT ROWID;
+  CREATE TABLE list_targets (
+    list_id INTEGER NOT NULL REFERENCES lists ON DELETE CASCADE, instance_id INTEGER NOT NULL REFERENCES arr_instances ON DELETE CASCADE,
+    max_per_run INTEGER NOT NULL DEFAULT 25, PRIMARY KEY (list_id, instance_id)
+  ) WITHOUT ROWID;
+
+  CREATE TABLE plex_accounts (
+    account_id INTEGER PRIMARY KEY, name TEXT NOT NULL, user_id INTEGER REFERENCES users ON DELETE SET NULL
+  );
+
+  CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY, type TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed')),
+    user_id INTEGER REFERENCES users ON DELETE CASCADE, payload TEXT NOT NULL DEFAULT '{}', message TEXT, progress REAL,
+    result TEXT, error TEXT, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+  );
+  CREATE INDEX jobs_status ON jobs(status, id);
+  CREATE INDEX jobs_type ON jobs(type, id DESC);
+  `,
+  `
+  -- Viewings somebody deleted. Plex keeps reporting them, so without this they would come back.
+  CREATE TABLE removed_plays (
+    user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles,
+    season INTEGER, number INTEGER, watched_at TEXT NOT NULL, removed_at TEXT NOT NULL
+  );
+  CREATE INDEX removed_plays_item ON removed_plays(user_id, title_id);
+  CREATE INDEX removed_plays_title ON removed_plays(title_id);
+
+  CREATE TABLE imports (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL, source TEXT,
+    status TEXT NOT NULL CHECK (status IN ('reading','ready','applying','done','failed','undone')),
+    file TEXT, options TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '{}', summary TEXT, report TEXT, error TEXT,
+    job_id INTEGER, created_at TEXT NOT NULL, applied_at TEXT
+  );
+  CREATE INDEX imports_user ON imports(user_id, id DESC);
+  -- What an import changed besides plays, with the values before and after, so it can be undone.
+  CREATE TABLE import_changes (
+    id INTEGER PRIMARY KEY, import_id INTEGER NOT NULL REFERENCES imports ON DELETE CASCADE, type TEXT NOT NULL CHECK (type IN ('state','item','list')),
+    title_id INTEGER REFERENCES titles, list_id INTEGER, before TEXT, after TEXT
+  );
+  CREATE INDEX import_changes_import ON import_changes(import_id, type, title_id);
+  CREATE INDEX import_changes_title ON import_changes(title_id) WHERE title_id IS NOT NULL;
+  ALTER TABLE plays ADD COLUMN import_id INTEGER REFERENCES imports ON DELETE SET NULL;
+  CREATE INDEX plays_import ON plays(import_id) WHERE import_id IS NOT NULL;
+  `,
+  `
+  -- When TMDB was last asked about a title. Empty means not yet.
+  ALTER TABLE titles ADD COLUMN tmdb_synced_at TEXT;
+  CREATE INDEX titles_tmdb_synced ON titles(tmdb_synced_at, votes DESC);
+  `,
+  `
+  -- Earlier checks left older values in place when TMDB had none, so every title is checked once more.
+  UPDATE titles SET tmdb_synced_at = NULL WHERE tmdb_synced_at IS NOT NULL;
+  `,
+];
+
+export function openDb(file: string): Db {
+  const d = new Database(file);
+  d.pragma('journal_mode = WAL');
+  d.pragma('synchronous = NORMAL');
+  d.pragma('foreign_keys = ON');
+  d.pragma('busy_timeout = 15000');
+  d.pragma('cache_size = -32000');
+  d.pragma('temp_store = MEMORY');
+  return d;
+}
+
+export function migrate(d: Db) {
+  const current = d.pragma('user_version', { simple: true }) as number;
+  if (current > migrations.length) {
+    throw new Error(`The database was written by a newer version of Curatarr (schema ${current}). Upgrade the app, or restore an older backup.`);
+  }
+  for (let i = current; i < migrations.length; i++) {
+    d.transaction(() => {
+      d.exec(migrations[i]!);
+      d.pragma(`user_version = ${i + 1}`);
+    })();
+  }
+}
+
+export const dbPath = () => path.join(config.dataDir, 'curatarr.db');
+
+export function initDb(file = dbPath()) {
+  db = openDb(file);
+  migrate(db);
+  return db;
+}
+
+export const now = () => new Date().toISOString();
+export const get = <T>(sql: string, ...p: unknown[]) => db.prepare(sql).get(...p) as T | undefined;
+export const all = <T>(sql: string, ...p: unknown[]) => db.prepare(sql).all(...p) as T[];
+export const run = (sql: string, ...p: unknown[]) => db.prepare(sql).run(...p);
+export const tx = <T>(fn: () => T): T => db.transaction(fn)();

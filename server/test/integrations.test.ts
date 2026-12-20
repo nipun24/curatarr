@@ -1,0 +1,293 @@
+import { beforeAll, expect, test } from 'vitest';
+import { admin, boot, mock, seedCatalog } from './helpers.ts';
+
+const library: any[] = [{ id: 1, tmdbId: 278, imdbId: 'tt0111161', title: 'The Shawshank Redemption', year: 1994, hasFile: true, monitored: true, images: [] }];
+let excluded: any[] = [];
+let exclusionsDown = false;
+const radarr = await mock((r) => {
+  if (r.headers['x-api-key'] !== 'rk') return { status: 401, body: { error: 'Unauthorized' } };
+  const p = r.url.replace('/api/v3', '');
+  if (p === '/system/status') return { body: { appName: 'Radarr', version: '5' } };
+  if (p === '/qualityprofile') return { body: [{ id: 4, name: 'HD' }] };
+  if (p === '/rootfolder') return { body: [{ path: '/movies', freeSpace: 1 }] };
+  if (p === '/tag') return { body: [] };
+  if (p === '/exclusions') return exclusionsDown ? { status: 500, body: {} } : { body: excluded };
+  if (p === '/movie' && r.method === 'GET') return { body: library };
+  if (p === '/movie') { const m = JSON.parse(r.body); const made = { ...m, id: library.length + 1, hasFile: false }; library.push(made); return { status: 201, body: made }; }
+  const tmdb = p.match(/lookup\/tmdb\?tmdbId=(\d+)/)?.[1] ?? (p.includes('tt0087182') ? '841' : undefined);
+  if (tmdb) return { body: { title: `Film ${tmdb}`, tmdbId: Number(tmdb), images: [{ coverType: 'poster', remoteUrl: 'http://x/p.jpg' }], titleSlug: tmdb } };
+  return undefined;
+});
+const plexHistory: any[] = [
+  { type: 'movie', title: 'Dune', ratingKey: '10', viewedAt: 1700000000, accountID: 1 },
+  { type: 'episode', title: 'Pilot', grandparentTitle: 'Breaking Bad', grandparentKey: '/library/metadata/20', parentIndex: 1, index: 1, viewedAt: 1700100000, accountID: 1 },
+  { type: 'movie', title: 'Amélie', ratingKey: '11', viewedAt: 1700200000, accountID: 2 },
+  { type: 'movie', title: 'Deleted Home Video', viewedAt: 1700300000, accountID: 1 },
+  { type: 'track', title: 'Song', viewedAt: 1700300001, accountID: 1 },
+];
+const plex = await mock((r) => {
+  if (r.headers['x-plex-token'] !== 'pt') return { status: 401, body: {} };
+  const c = (o: object) => ({ body: { MediaContainer: o } });
+  if (r.url === '/') return c({ friendlyName: 'Den', machineIdentifier: 'm1' });
+  if (r.url === '/accounts') return c({ Account: [{ id: 0, name: '' }, { id: 1, name: 'alice' }, { id: 2, name: 'kid' }] });
+  if (r.url.startsWith('/status/sessions/history')) { const s = Number(new URL(r.url, 'http://x').searchParams.get('X-Plex-Container-Start')); return c({ totalSize: plexHistory.length, size: 2, Metadata: plexHistory.slice(s, s + 2) }); }
+  if (r.url.startsWith('/library/metadata/10')) return c({ Metadata: [{ title: 'Dune', year: 2021, Guid: [{ id: 'imdb://tt1160419' }, { id: 'tmdb://438631' }] }] });
+  if (r.url.startsWith('/library/metadata/20')) return c({ Metadata: [{ title: 'Breaking Bad', Guid: [{ id: 'tvdb://81189' }] }] });
+  return undefined;
+});
+let remote: { status?: number; body: unknown } = { body: [] };
+const lists = await mock(() => remote);
+
+const t = await boot({ ALLOW_PRIVATE_LIST_URLS: 'true' });
+let c: Awaited<ReturnType<typeof admin>>;
+beforeAll(async () => { c = await admin(t); await seedCatalog(t); });
+const id = (imdb: string) => t.get<any>('SELECT id FROM titles WHERE imdb_id = ?', imdb).id;
+const sync = async () => { const { enqueue } = await import('../src/jobs.ts'); const j = enqueue('arr.sync'); await t.idle(); return t.job(j.id); };
+const preview = async (rules: object) => (await c.post('lists/preview', { rules })).json;
+
+test('rules filter, sort and bind values safely', async () => {
+  const titles = async (r: object) => (await preview(r)).items.map((x: any) => `${x.title} ${x.year}`);
+  expect(await titles({ kind: 'movie', sort: 'votes', limit: 2 })).toEqual(['The Shawshank Redemption 1994', 'Dune 2021']);
+  expect(await titles({ kind: 'movie', genresAny: ['Action'], genresNone: ['Sci-Fi'] })).toEqual(['Dune 2021']);
+  expect(await titles({ kind: 'movie', languages: ['fr'] })).toEqual(['Amélie 2001']);
+  expect(await titles({ kind: 'movie', titleHas: '%' })).toEqual([]);
+  expect(await titles({ kind: 'show', ratingMin: 9, ended: true, sort: 'rating' })).toEqual(['Breaking Bad 2008', 'The Office 2005']);
+  // The weighted score keeps a handful of perfect votes from outranking well-known films.
+  expect((await titles({ kind: 'movie', sort: 'weighted' }))[0]).toBe('The Shawshank Redemption 1994');
+  expect((await c.post('lists/preview', { rules: { kind: 'movie', genresAny: ["x') OR 1=1 --"] } })).status).toBe(400);
+});
+
+let instance = 0, listId = 0;
+test('connecting Radarr checks it and hides the key', async () => {
+  const body = { type: 'radarr', name: 'Radarr', url: radarr.url, qualityProfileId: 4, rootFolder: '/movies' };
+  expect((await c.post('arr', { ...body, apiKey: 'bad' })).json.error).toMatch(/rejected/);
+  expect((await c.post('arr/test', { type: 'sonarr', url: radarr.url, apiKey: 'rk' })).json.error).toMatch(/belongs to Radarr/);
+  const r = await c.post('arr', { ...body, apiKey: 'rk' });
+  expect(r.status, r.text).toBe(200);
+  expect(r.text).not.toContain('rk"');
+  instance = r.json.id;
+  await t.idle();
+  expect((await c.get(`titles/${id('tt0111161')}`)).json.library[0]).toMatchObject({ name: 'Radarr', hasFile: 1 });
+  // A saved key must not be sent to a new address.
+  expect((await c.post('arr/test', { id: instance, type: 'radarr', url: lists.url })).status).toBe(400);
+  expect((await c.put(`arr/${instance}`, { ...body, url: lists.url })).status).toBe(400);
+});
+
+test('lists are added once, within the limit, and respect exclusions', async () => {
+  const made = await c.post('lists', { name: 'Big films', mode: 'smart', kind: 'movie', rules: { kind: 'movie', votesMin: 100000, sort: 'votes' } });
+  listId = made.json.id;
+  expect(made.json.items).toBe(4);
+  await c.put(`lists/${listId}/targets`, { targets: [{ instanceId: instance, maxPerRun: 1 }] });
+  exclusionsDown = true;
+  expect((await sync()).error).toMatch(/nothing was added/);
+  expect(library.length).toBe(1);
+  exclusionsDown = false;
+  excluded = [{ tmdbId: 194 }];
+  await sync();
+  expect(library.map((m) => m.tmdbId)).toEqual([278, 438631]);
+  expect(library[1]).toMatchObject({ qualityProfileId: 4, rootFolderPath: '/movies', monitored: true, addOptions: { searchForMovie: false } });
+  await sync();
+  expect(library.map((m) => m.tmdbId)).toEqual([278, 438631, 841]); // found by its IMDb ID
+  library.splice(1, 1); // somebody deletes it in Radarr
+  await sync();
+  expect(library.map((m) => m.tmdbId)).toEqual([278, 841]);
+});
+
+test('feeds match what Radarr and Sonarr parse', async () => {
+  const token = (await c.get(`lists/${listId}`)).json.feedToken;
+  const anon = t.client();
+  expect((await anon.get(`/feeds/${token}/radarr.json`)).json[0]).toMatchObject({ id: 278, title: 'The Shawshank Redemption', imdb_id: 'tt0111161' });
+  expect((await anon.get(`/feeds/${token}/sonarr.json`)).status).toBe(400);
+  expect((await anon.get('/feeds/nope/radarr.json')).status).toBe(404);
+  const show = (await c.post('lists', { name: 'Shows', mode: 'smart', kind: 'show', rules: { kind: 'show' } })).json;
+  expect((await anon.get(`/feeds/${show.feedToken}/sonarr.json`)).json).toContainEqual({ title: 'Breaking Bad', tvdbId: 81189, tmdbId: 1396, imdbId: 'tt0903747' });
+  const { feedToken } = (await c.post(`lists/${show.id}/feed-token`)).json;
+  expect((await anon.get(`/feeds/${show.feedToken}/sonarr.json`)).status).toBe(404);
+  expect((await anon.get(`/feeds/${feedToken}/sonarr.json`)).status).toBe(200);
+});
+
+test('a remote list survives its source breaking', async () => {
+  remote = { body: [{ title: 'Dune', imdb_id: 'tt1160419', mediatype: 'movie' }, { title: 'Breaking Bad', tvdb_id: 81189, mediatype: 'show' }, { id: 194, title: 'Amélie' }] };
+  const l = (await c.post('lists', { name: 'MDB', mode: 'remote', kind: 'movie', url: `${lists.url}/x.json` })).json;
+  expect(l.items).toBe(2);
+  for (const broken of [{ status: 500, body: {} }, { body: [] }, { body: '<html>sold!</html>' }]) {
+    remote = broken;
+    expect((await c.post(`lists/${l.id}/refresh`)).status).toBeGreaterThanOrEqual(400);
+    const now = (await c.get(`lists/${l.id}`)).json;
+    expect(now.items).toBe(2);
+    expect(now.error).toBeTruthy();
+  }
+  // Lists can build on other lists.
+  expect((await preview({ kind: 'movie', fromLists: [listId], notInLists: [l.id], sort: 'votes' })).items.map((x: any) => x.imdbId)).toEqual(['tt0111161', 'tt0087182']);
+  const self = await c.put(`lists/${listId}`, { name: 'x', rules: { kind: 'movie', fromLists: [listId] } });
+  expect(self.status).toBe(400);
+});
+
+test('rules nest, and any group can ask for all or any of its parts', async () => {
+  const run = async (advanced: object, more: object = {}) => (await preview({ kind: 'movie', sort: 'votes', advanced, ...more })).items.map((x: any) => x.imdbId);
+  // French comedies, or anything rated 9 and up.
+  const tree = { match: 'any', rules: [{ match: 'all', rules: [{ field: 'language', op: 'any', value: ['fr'] }, { field: 'genre', op: 'any', value: ['Comedy'] }] }, { field: 'rating', op: 'gte', value: 9 }] };
+  expect(await run(tree)).toEqual(['tt0111161', 'tt0211915', 'tt9000001']);
+  expect(await run(tree, { votesMin: 1000 })).toEqual(['tt0111161', 'tt0211915']); // the simple filters still apply to everything
+  expect(await run({ match: 'all', rules: [{ field: 'genre', op: 'all', value: ['Action', 'Adventure'] }, { field: 'genre', op: 'none', value: ['Sci-Fi'] }] })).toEqual(['tt1160419']);
+  expect(await run({ match: 'all', rules: [{ field: 'title', op: 'has', value: 'dun' }, { field: 'year', op: 'eq', value: 1984 }] })).toEqual(['tt0087182']);
+  const everything = await run({ match: 'any', rules: [] });
+  expect(everything.length).toBe(5); // an unfinished group has no effect
+  expect(await run({ match: 'any', rules: [{ match: 'all', rules: [] }] })).toEqual(everything);
+  for (const bad of [{ field: 'sql', op: 'eq', value: 1 }, { field: 'year', op: 'any', value: [1] }, { field: 'genre', op: 'any', value: [] }, { field: 'genre', op: 'any', value: ["x') OR 1=1 --"] }]) {
+    expect((await c.post('lists/preview', { rules: { kind: 'movie', advanced: { match: 'all', rules: [bad] } } })).status).toBe(400);
+  }
+  let deep: object = { match: 'all', rules: [] };
+  for (let i = 0; i < 6; i++) deep = { match: 'all', rules: [deep] };
+  expect((await c.post('lists/preview', { rules: { kind: 'movie', advanced: deep } })).status).toBe(400);
+});
+
+test('a title can be checked against each rule', async () => {
+  const rules = { kind: 'movie', ratingMin: 7, hideWatched: true, advanced: { match: 'any', rules: [{ field: 'language', op: 'any', value: ['ko', 'fr'] }, { field: 'votes', op: 'gte', value: 2000000 }] } };
+  const why = async (imdb: string, b: object = { rules }) => (await c.post('lists/explain', { titleId: id(imdb), ...b })).json;
+  const yes = await why('tt0211915');
+  expect(yes).toMatchObject({ title: 'Amélie', fits: true, position: null });
+  expect(yes.reasons).toContainEqual({ text: 'IMDb rating is at least 7', ok: true, actual: '8.3' });
+  expect(yes.reasons.at(-1)).toEqual({ match: 'any', ok: true, parts: [{ text: 'Language is Korean or French', ok: true, actual: 'French' }, { text: 'IMDb votes is at least 2,000,000', ok: false, actual: '800,000' }] });
+  expect((await why('tt0087182')).fits).toBe(false);
+  const l = (await c.post('lists', { name: 'Explained', mode: 'smart', kind: 'movie', rules })).json;
+  const inList = (await c.get(`lists/${l.id}`)).json.titles.map((x: any) => x.id);
+  for (const x of t.all<any>("SELECT id, imdb_id FROM titles WHERE kind = 'movie'")) {
+    const e = (await c.post('lists/explain', { titleId: x.id, listId: l.id })).json;
+    expect(e.fits, x.imdb_id).toBe(inList.includes(x.id)); // the explanation and the list can never disagree
+    expect(e.position).toBe(inList.includes(x.id) ? inList.indexOf(x.id) + 1 : null);
+  }
+  await c.del(`lists/${l.id}`);
+});
+
+test('lists cannot form a loop, however long', async () => {
+  const make = async (name: string, rules: object = {}) => (await c.post('lists', { name, mode: 'smart', kind: 'movie', rules: { kind: 'movie', ...rules } })).json.id as number;
+  const save = (i: number, rules: object) => c.put(`lists/${i}`, { name: `l${i}`, rules: { kind: 'movie', ...rules } });
+  const a = await make('a'), b = await make('b', { fromLists: [a] });
+  const d = await make('d', { advanced: { match: 'any', rules: [{ match: 'all', rules: [{ field: 'list', op: 'in', value: [b] }] }] } });
+  expect((await save(a, { notInLists: [b] })).json.error).toMatch(/loop/);
+  expect((await save(a, { fromLists: [d] })).json.error).toMatch(/loop.*other lists/);
+  expect((await save(a, { advanced: { match: 'all', rules: [{ field: 'list', op: 'not', value: [d] }] } })).json.error).toMatch(/loop/);
+  expect((await save(a, { advanced: { match: 'all', rules: [{ field: 'list', op: 'in', value: [a] }] } })).json.error).toMatch(/itself/);
+  expect((await save(d, { fromLists: [a, b] })).status).toBe(200); // using two lists that share a source is fine
+  for (const i of [d, b, a]) await c.del(`lists/${i}`);
+});
+
+test('private lists stay private', async () => {
+  await c.post('users', { username: 'dave', password: 'dave password' });
+  const d = t.client();
+  await d.post('auth/login', { username: 'dave', password: 'dave password' });
+  expect((await d.get(`lists/${listId}`)).status).toBe(404);
+  expect((await d.post('lists/preview', { rules: { kind: 'movie', fromLists: [listId] } })).status).toBe(400);
+  expect((await d.post('lists/preview', { rules: { kind: 'movie', advanced: { match: 'any', rules: [{ field: 'list', op: 'in', value: [listId] }] } } })).status).toBe(400);
+  expect((await d.post('lists/explain', { titleId: id('tt1160419'), listId })).status).toBe(404);
+  expect((await d.put(`lists/${listId}/targets`, { targets: [] })).status).toBe(403);
+  expect((await d.get('lists')).json).toEqual([]);
+});
+
+test('Plex history is read for mapped accounts and never counted twice', async () => {
+  expect((await c.put('plex', { urls: [plex.url], token: 'bad' })).status).toBe(400);
+  expect((await c.put('plex', { urls: ['http://127.0.0.1:9', plex.url], token: 'pt' })).json.name).toBe('Den');
+  await t.idle();
+  const last = () => JSON.parse(t.get<any>("SELECT result FROM jobs WHERE type = 'plex.sync' ORDER BY id DESC").result);
+  expect(last()).toMatchObject({ added: 2, unmatchedCount: 1, unmatched: ['Deleted Home Video'] });
+  expect((await c.get(`titles/${id('tt1160419')}`)).json.state.plays).toBe(1);
+
+  const dave = t.get<any>("SELECT id FROM users WHERE username = 'dave'").id;
+  await c.put('plex/accounts', { accounts: [{ id: 2, userId: dave }] });
+  await t.idle();
+  // Everything is read again. Only the new account's film is added, matched by its unique name as Plex no longer has it.
+  expect(last().added).toBe(1);
+  expect(t.get<any>('SELECT count(*) n FROM plays WHERE user_id = ?', dave).n).toBe(1);
+});
+
+test('a deleted Plex play stays deleted', async () => {
+  const dune = id('tt1160419'), bb = id('tt0903747');
+  const again = async () => { const { enqueue } = await import('../src/jobs.ts'); enqueue('plex.sync'); await t.idle(); };
+  const plays = async (x: number) => (await c.get(`titles/${x}`)).json.state.plays;
+  plexHistory[0].viewedAt = Math.floor(Date.now() / 1000) - 3600; // recent enough for the next sync to read it again
+  await c.put('plex/accounts', { accounts: [{ id: 1, userId: t.get<any>("SELECT id FROM users WHERE username = 'alice'").id }] });
+  await t.idle();
+  expect(await plays(dune)).toBe(2);
+  await c.del(`titles/${dune}/plays`);
+  await c.post('episodes/unwatch', { ids: [(await c.get(`titles/${bb}`)).json.episodes[0].id] });
+  await again();
+  await c.put('plex/accounts', { accounts: [] }); // reads the whole history again
+  await t.idle();
+  expect([await plays(dune), await plays(bb)]).toEqual([0, 0]);
+
+  // Watching it for real afterwards counts, even within hours of the one that was deleted.
+  plexHistory[0].viewedAt = Math.floor(Date.now() / 1000) + 5;
+  await again();
+  expect(await plays(dune)).toBe(1);
+  await c.post(`titles/${dune}/plays`, { watchedAt: '2023-11-14T22:13:20.000Z' }); // and entering it by hand always works
+  expect(await plays(dune)).toBe(2);
+  await c.post('scrobble', { type: 'episode', tvdb: 81189, season: 1, episode: 1, watchedAt: '2023-11-16T02:00:00.000Z' });
+});
+
+test('Plex webhooks record a viewing once', async () => {
+  const { webhookUrl } = (await c.get('plex')).json;
+  const hook = new URL(webhookUrl).pathname;
+  const send = (p: object, url = hook) => {
+    const body = `--b\r\nContent-Disposition: form-data; name="payload"\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(p)}\r\n--b\r\nContent-Disposition: form-data; name="thumb"; filename="t.jpg"\r\nContent-Type: image/jpeg\r\n\r\nxx\r\n--b--\r\n`;
+    return t.client().call('POST', url, Buffer.from(body), { 'content-type': 'multipart/form-data; boundary=b' });
+  };
+  const p = { event: 'media.scrobble', Account: { id: 1, title: 'alice' }, Metadata: { type: 'episode', title: 'x', grandparentTitle: 'Breaking Bad', grandparentRatingKey: '20', parentIndex: 1, index: 2 } };
+  expect((await send(p)).json.result).toBe('recorded');
+  expect((await send(p)).json.result).toBe('duplicate');
+  expect((await send({ ...p, event: 'media.play' })).json.result).toBe('ignored');
+  expect((await send({ ...p, Account: { id: 99, title: 'guest' } })).json.result).toBe('unmapped account');
+  expect((await send(p, '/api/v1/webhooks/plex/guess')).status).toBe(404);
+});
+
+test('tracking: progress, next episode, undo', async () => {
+  const bb = id('tt0903747');
+  const { storeShow } = await import('../src/metadata.ts');
+  storeShow(t.get<any>('SELECT * FROM titles WHERE id = ?', bb), { source: 'test', status: 'Running', episodes: [1, 2, 3, 4].map((n) => ({ season: 1, number: n, name: `E${n}`, airDate: n === 4 ? '2999-01-01T00:00:00Z' : `2020-01-0${n}T00:00:00Z` })) });
+  let home = (await c.get('home')).json;
+  expect(home.next[0]).toMatchObject({ aired: 3, watched: 2, strip: ['wwau'], episode: { number: 3 } });
+  const eps = (await c.get(`titles/${bb}`)).json.episodes;
+  await c.post('episodes/watch', { ids: [eps[2].id], watchedAt: 'aired' });
+  expect((await c.get('library/shows')).json[0]).toMatchObject({ state: 'caught-up', watchedCount: 3 });
+  await c.post('episodes/unwatch', { ids: [eps[2].id] });
+  home = (await c.get('home')).json;
+  expect(home.next[0].episode.number).toBe(3);
+  await c.put(`titles/${bb}/state`, { dropped: true });
+  expect((await c.get('home')).json.next).toEqual([]);
+});
+
+test('watching something clears its watchlist entry', async () => {
+  const m = id('tt0211915');
+  await c.put(`titles/${m}/state`, { watchlist: true });
+  await c.post(`titles/${m}/plays`, {});
+  expect((await c.get(`titles/${m}`)).json.state).toMatchObject({ watchlist: false, plays: 1 });
+  expect((await c.put(`titles/${m}/state`, { rating: 11 })).status).toBe(400);
+});
+
+test('scrobble API', async () => {
+  const r = await c.post('scrobble', { type: 'episode', tvdb: 73244, season: 2, episode: 1 });
+  expect(r.json.recorded).toBe(true);
+  expect((await c.post('scrobble', { type: 'movie', title: 'Dune' })).status).toBe(404); // two films, no year
+  expect((await c.post('scrobble', { type: 'episode', tvdb: 73244 })).status).toBe(400);
+});
+
+test('backups hold user data but not the catalogue, and open cleanly', async () => {
+  const { createBackup } = await import('../src/backup.ts');
+  const { openDb } = await import('../src/db.ts');
+  const b = createBackup();
+  const d = openDb(`${t.dir}/backups/${b.name}`);
+  const n = (q: string) => (d.prepare(`SELECT count(*) n FROM ${q}`).get() as any).n;
+  expect(n('plays')).toBe(t.get<any>('SELECT count(*) n FROM plays').n);
+  expect(n('users')).toBe(2);
+  expect(n("titles WHERE imdb_id = 'tt9000001'")).toBe(0);
+  expect(d.pragma('foreign_key_check')).toEqual([]);
+  // After a restore, refilling the catalogue must not look like a surge of new votes.
+  expect(n('catalog_state')).toBe(0);
+  const { refreshCatalog } = await import('../src/catalog/refresh.ts');
+  await refreshCatalog(d, { cacheDir: `${t.dir}/cache`, datasetUrl: 'http://127.0.0.1:9', minVotes: 10 });
+  expect(n("titles WHERE imdb_id = 'tt9000001' AND trend = 0")).toBe(1);
+  expect(n('catalog_state')).toBe(1);
+  d.close();
+  expect((await c.get(`backups/${b.name}`)).status).toBe(200);
+  expect((await c.get('backups/..%2Fcuratarr.db')).status).toBe(404);
+});
