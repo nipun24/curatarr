@@ -4,6 +4,7 @@
 
 - Track anything in seconds: a Track button on every page (or press `/`), and a search on Home. One tap records it. The date and a rating are optional.
 - Search understands typos and loose spelling, and puts what people know first. With a TMDB key, popular new releases lead too.
+- A list can be switched between movies and shows after it is made, and a linked list says so when its address holds the other kind.
 - Back returns to where you were on a page, with the same filters.
 - A simpler Home: what you watch now, movies you may have just seen, and little else.
 - Filter by streaming service and country, in Discover and in smart lists, with a TMDB key.

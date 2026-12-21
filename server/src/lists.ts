@@ -233,7 +233,7 @@ export function checkReferences(r: Rules, user: { id: number }, self?: number) {
   }
 }
 
-function replaceItems(listId: number, titleIds: number[]) {
+export function replaceItems(listId: number, titleIds: number[]) {
   tx(() => {
     const had = new Map(all<{ title_id: number; added_at: string }>('SELECT title_id, added_at FROM list_items WHERE list_id = ?', listId).map((r) => [r.title_id, r.added_at]));
     run('DELETE FROM list_items WHERE list_id = ?', listId);
@@ -273,18 +273,27 @@ export function parseRemote(text: string, kind: Kind): { ids: { imdb?: string; t
   return [...new Set(found)].map((imdb) => ({ ids: { imdb } }));
 }
 
+/** What a smart or linked list should hold now. Saves nothing about the list. */
+export async function contentsOf(l: List): Promise<number[]> {
+  if (l.mode === 'smart') {
+    const r = Rules.parse(JSON.parse(l.rules!));
+    checkReferences(r, { id: l.user_id }, l.id);
+    await ensureStreaming(r);
+    return evaluate(r, l.user_id).map((t) => t.id);
+  }
+  const text = await fetchUserUrl(l.url!), rows = parseRemote(text, l.kind).slice(0, 10_000);
+  if (!rows.length && parseRemote(text, l.kind === 'movie' ? 'show' : 'movie').length) {
+    throw new Error(l.kind === 'movie' ? 'This address holds shows, not movies. Edit the list and choose Shows.' : 'This address holds movies, not shows. Edit the list and choose Movies.');
+  }
+  return tx(() => rows.map((r) => resolveTitle({ kind: l.kind, ids: r.ids, title: r.title, year: r.year })?.id).filter((x): x is number => !!x));
+}
+
 export async function refreshList(l: List): Promise<number> {
   try {
-    if (l.mode === 'smart') {
-      const r = Rules.parse(JSON.parse(l.rules!));
-      checkReferences(r, { id: l.user_id }, l.id);
-      await ensureStreaming(r);
-      replaceItems(l.id, evaluate(r, l.user_id).map((t) => t.id));
-    } else if (l.mode === 'remote') {
-      const rows = parseRemote(await fetchUserUrl(l.url!), l.kind).slice(0, 10_000);
-      const found = tx(() => rows.map((r) => resolveTitle({ kind: l.kind, ids: r.ids, title: r.title, year: r.year })?.id).filter((x): x is number => !!x));
+    if (l.mode !== 'static') {
+      const found = await contentsOf(l);
       // An empty answer from a list that had items is far more often an outage than an intended change.
-      if (!found.length && get('SELECT 1 FROM list_items WHERE list_id = ?', l.id)) throw new Error('The source returned no usable items, so the previous contents were kept');
+      if (l.mode === 'remote' && !found.length && get('SELECT 1 FROM list_items WHERE list_id = ?', l.id)) throw new Error('The source returned no usable items, so the previous contents were kept');
       replaceItems(l.id, found);
     }
   } catch (e) {

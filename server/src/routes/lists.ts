@@ -5,8 +5,9 @@ import { AppError, requireAdmin, requireUser } from '../auth.ts';
 import { randomToken } from '../crypto.ts';
 import { all, get, now, run, tx } from '../db.ts';
 import { appendToList } from '../importers/apply.ts';
-import { checkReferences, countMatches, evaluate, explain, getList, itemsOf, refreshList, Rules, type List } from '../lists.ts';
+import { checkReferences, contentsOf, countMatches, evaluate, explain, getList, itemsOf, refreshList, replaceItems, Rules, sources, type List } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
+import { errText } from '../log.ts';
 import { decorate } from './library.ts';
 import { ensureStreaming } from '../streaming.ts';
 import { idOf, parse } from './util.ts';
@@ -30,6 +31,24 @@ export default async function (app: FastifyInstance) {
       b.rules.kind = b.kind;
       checkReferences(b.rules, { id: uid }, self);
     }
+  };
+
+  /** From movies to shows or back. The new contents are read first, so a list never loses its titles to a source that is down. */
+  const switchKind = async (l: List, b: z.output<typeof Body>) => {
+    if (l.mode === 'static' && get('SELECT 1 FROM list_items WHERE list_id = ?', l.id)) throw new AppError(400, `Take the ${l.kind}s out of this list first`);
+    const user = all<List>("SELECT * FROM lists WHERE mode = 'smart' AND id <> ?", l.id).find((x) => sources(JSON.parse(x.rules!)).includes(l.id));
+    if (user) throw new AppError(400, `${user.user_id === l.user_id ? `\u201c${user.name}\u201d` : 'Another user\u2019s list'} is built from the ${l.kind}s in this list, so it cannot change`);
+    const next: List = { ...l, kind: b.kind, rules: l.mode === 'smart' ? JSON.stringify(b.rules) : null, url: l.mode === 'remote' ? b.url! : null };
+    let found: number[] = [];
+    if (l.mode !== 'static') {
+      try { found = await contentsOf(next); } catch (e) { throw new AppError(400, `Nothing was changed. ${errText(e)}`); }
+      if (l.mode === 'remote' && !found.length) throw new AppError(400, `Nothing was changed, because no ${b.kind}s were found at that address`);
+    }
+    tx(() => {
+      run('UPDATE lists SET name = ?, description = ?, kind = ?, rules = ?, url = ?, shared = ?, updated_at = ? WHERE id = ?', b.name, b.description, next.kind, next.rules, next.url, +b.shared, now(), l.id);
+      run('DELETE FROM list_targets WHERE list_id = ?', l.id); // Radarr cannot take shows, nor Sonarr movies
+      replaceItems(l.id, found);
+    });
   };
 
   app.get('/lists', async (req) => {
@@ -77,8 +96,9 @@ export default async function (app: FastifyInstance) {
   });
   app.put('/lists/:id', async (req) => {
     const l = getList(idOf(req.params), req.user!, true);
-    const b = parse(Body, { ...(req.body as object), mode: l.mode, kind: l.kind });
+    const b = parse(Body, { kind: l.kind, ...(req.body as object), mode: l.mode });
     validate(b, l.user_id, l.id);
+    if (b.kind !== l.kind) { await switchKind(l, b); return view(getList(l.id, req.user!), req.user!.id); }
     run('UPDATE lists SET name = ?, description = ?, rules = ?, url = ?, shared = ?, updated_at = ? WHERE id = ?',
       b.name, b.description, l.mode === 'smart' ? JSON.stringify(b.rules) : null, l.mode === 'remote' ? b.url : null, +b.shared, now(), l.id);
     if (l.mode !== 'static') await refreshList(getList(l.id, req.user!)).catch(() => {});

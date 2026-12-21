@@ -45,13 +45,16 @@ function Editor({ list }: { list?: List }) {
   const [why, setWhy] = useState<Title>();
   const gaps = f.mode === 'smart' && !!rules.advanced && hasUnfinished(rules.advanced);
   const preview = useQuery({ queryKey: ['preview', live], queryFn: () => post<{ total: number; items: Title[] }>('lists/preview', { rules: live }), enabled: f.mode === 'smart', placeholderData: keepPreviousData });
-  const kind = (k: Kind) => { setF({ ...f, kind: k }); setRules(switchKind(rules, k)); };
+  const [other, setOther] = useState<Rules>(); // while editing, switching there and back must not lose rules
+  const kind = (k: Kind) => { if (k === f.kind) return; setF({ ...f, kind: k }); setRules(list && other ? other : switchKind(rules, k)); setOther(rules); };
+  const contents = <Seg<Kind> label="Contents" value={f.kind} options={[['movie', 'Movies'], ['show', 'Shows']]} onChange={kind} />;
   return <form onSubmit={(e) => { e.preventDefault(); if (gaps) sayError(new Error('An advanced rule has no value yet. Fill it in or remove it.')); else save.mutate(); }}>
     <Head title={list ? `Edit ${list.name}` : 'New list'}><button type="button" className="btn quiet" onClick={() => nav(-1)}>Cancel</button><button className="btn main" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save list'}</button></Head>
     {!list && f.mode === 'smart' && !given && <div className="row" style={{ marginBottom: 26 }}><span className="soft small">Start from</span>{PRESETS.map(([n, k, p]) => <button key={n} type="button" className="chip" onClick={() => { setF({ ...f, name: n, kind: k }); setRules({ ...emptyRules(k), ...p }); }}>{n}</button>)}</div>}
     <div className="builder">
       <div className="side">
-        {!list && <div className="row"><Seg label="Type of list" value={f.mode} options={[['smart', 'Smart'], ['static', 'Manual'], ['remote', 'Linked']]} onChange={(mode) => setF({ ...f, mode })} /><Seg<Kind> label="Contents" value={f.kind} options={[['movie', 'Movies'], ['show', 'Shows']]} onChange={kind} /></div>}
+        {!list && <div className="row"><Seg label="Type of list" value={f.mode} options={[['smart', 'Smart'], ['static', 'Manual'], ['remote', 'Linked']]} onChange={(mode) => setF({ ...f, mode })} />{contents}</div>}
+        {list && (f.mode !== 'static' || !list.items) && <div className="field">{contents}{f.kind !== list.kind && <small>Saving replaces the {list.kind}s in this list with {f.kind}s{list.targets?.length ? `, and stops sending it to ${list.kind === 'movie' ? 'Radarr' : 'Sonarr'}` : ''}. {f.kind === 'movie' ? 'Radarr' : 'Sonarr'} needs a new feed address, under “Use in {f.kind === 'movie' ? 'Radarr' : 'Sonarr'}”.</small>}</div>}
         <Field label="Name"><input required maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Description"><input maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         <Check_ label="Let other users see this list" value={f.shared} onChange={(shared) => setF({ ...f, shared })} />

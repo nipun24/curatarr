@@ -370,3 +370,35 @@ test('backups hold user data but not the catalogue, and open cleanly', async () 
   expect((await c.get(`backups/${b.name}`)).status).toBe(200);
   expect((await c.get('backups/..%2Fcuratarr.db')).status).toBe(404);
 });
+
+test('a list can change between movies and shows', async () => {
+  const shows = { body: [{ title: 'Breaking Bad', tvdb_id: 81189, imdb_id: 'tt0903747', mediatype: 'show' }] };
+  const both = { body: [...shows.body, { title: 'Dune', imdb_id: 'tt1160419', mediatype: 'movie' }] };
+  const url = `${lists.url}/k.json`;
+  // A list of shows, added as movies by mistake.
+  remote = shows;
+  const l = (await c.post('lists', { name: 'Must see', mode: 'remote', kind: 'movie', url })).json;
+  expect(l).toMatchObject({ items: 0, error: expect.stringMatching(/holds shows, not movies/) });
+  await c.put(`lists/${l.id}/targets`, { targets: [{ instanceId: instance }] });
+  const change = (kind: string, more: object = {}) => c.put(`lists/${l.id}`, { name: 'Must see', url, kind, ...more });
+  // A source that is down changes nothing.
+  remote = { status: 500, body: {} };
+  expect((await change('show')).json.error).toMatch(/Nothing was changed/);
+  expect((await c.get(`lists/${l.id}`)).json).toMatchObject({ kind: 'movie', targets: [{ instanceId: instance }] });
+  remote = both;
+  expect((await change('show')).json).toMatchObject({ kind: 'show', items: 1, error: null });
+  const now = (await c.get(`lists/${l.id}`)).json;
+  expect(now.titles.map((x: any) => x.title)).toEqual(['Breaking Bad']);
+  expect(now.targets).toEqual([]);
+  // Another list reads its shows, so it has to stay as it is.
+  const smart = (await c.post('lists', { name: 'Built on it', mode: 'smart', kind: 'show', rules: { kind: 'show', fromLists: [l.id] } })).json;
+  expect((await change('movie')).json.error).toMatch(/Built on it/);
+  expect((await c.put(`lists/${smart.id}`, { name: 'Built on it', kind: 'movie', rules: { kind: 'movie', sort: 'votes', limit: 1 } })).json).toMatchObject({ kind: 'movie', items: 1, rules: { kind: 'movie' } });
+  expect((await change('movie')).json).toMatchObject({ kind: 'movie', items: 1 });
+  // A manual list has nowhere to read the other kind from.
+  const manual = (await c.post('lists', { name: 'Mine', mode: 'static', kind: 'movie' })).json;
+  await c.post(`lists/${manual.id}/items`, { titleId: id('tt1160419') });
+  expect((await c.put(`lists/${manual.id}`, { name: 'Mine', kind: 'show' })).status).toBe(400);
+  await c.del(`lists/${manual.id}/items/${id('tt1160419')}`);
+  expect((await c.put(`lists/${manual.id}`, { name: 'Mine', kind: 'show' })).json.kind).toBe('show');
+});
