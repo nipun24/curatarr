@@ -4,6 +4,7 @@
 
 - Title pages show the cast, director or creator, writers, release date, age rating, studio or network, tagline and trailer.
 - Rotten Tomatoes and Metacritic scores, when Radarr or Plex is connected.
+- Placeholders while a title's details load.
 
 ## 1.0.0
 

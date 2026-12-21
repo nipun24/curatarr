@@ -34,9 +34,12 @@ export const Head = ({ title, sub, children, level = 1 }: { title: ReactNode; su
 );
 export const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2><p>{text}</p>{children && <div className="row">{children}</div>}</div>;
 export function Failed({ error, retry }: { error: Error; retry: () => void }) { return <div className="notice err"><span className="grow">{error.message}</span><button className="btn" onClick={retry}>Try again</button></div>; }
-export function Load<T>({ q, children }: { q: { data?: T; error: Error | null; refetch: () => unknown }; children: (d: T) => ReactNode }) {
+/** A grey shape that stands in for content on its way. */
+export const Bone = ({ w = '100%', h = 14, r }: { w?: number | string; h?: number | string; r?: number }) => <span className="bone" style={{ width: w, height: h, borderRadius: r }} />;
+export const Bones = ({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) => <div className={`bones ${className}`} role="status" aria-label={label}>{children}</div>;
+export function Load<T>({ q, wait, children }: { q: { data?: T; error: Error | null; refetch: () => unknown }; wait?: ReactNode; children: (d: T) => ReactNode }) {
   if (q.data !== undefined) return <>{children(q.data)}</>;
-  return q.error ? <Failed error={q.error} retry={() => void q.refetch()} /> : <p className="soft" role="status">Loading…</p>;
+  return q.error ? <Failed error={q.error} retry={() => void q.refetch()} /> : wait ?? <p className="soft" role="status">Loading…</p>;
 }
 export const Seg = <T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) => (
   <div className="seg" role="group" aria-label={label}>{options.map(([v, l]) => <button key={v} type="button" className={v === value ? 'active' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}</div>

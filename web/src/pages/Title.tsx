@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { Ban, Bookmark, Check, Clapperboard, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
-import { Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Strip, useAct, useLists } from '../ui.tsx';
+import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
+import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Strip, useAct, useLists } from '../ui.tsx';
 
 export function TitlePage({ user }: { user: User }) {
   const { id } = useParams();
   const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`) });
-  return <Load q={q}>{(t) => <Detail key={t.id} t={t} user={user} />}</Load>;
+  return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} user={user} />}</Load>;
 }
 const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));
 const mark = (e: Episode) => (e.watchedAt ? 'w' : e.aired ? 'a' : 'u');
@@ -20,7 +20,10 @@ function Detail({ t, user }: { t: any; user: User }) {
   const features = useQuery({ queryKey: ['features'], queryFn: () => api('features') });
   const send = useAct((i: any) => post(`titles/${t.id}/send`, { instanceId: i.id }), (_r, i) => say(`Added to ${i.name}`));
   const clear = useAct(() => del(`titles/${t.id}/plays`), 'History cleared');
-  const x = useQuery({ queryKey: ['details', t.id], queryFn: () => api(`titles/${t.id}/details`), staleTime: (q) => (q.state.data?.problem ? 0 : 6e5), refetchInterval: (q) => (q.state.data?.problem && q.state.dataUpdateCount < 5 ? 2e4 : false) }).data;
+  const { data: x, isPending: waiting } = useQuery({ queryKey: ['details', t.id], queryFn: () => api(`titles/${t.id}/details`), staleTime: (q) => (q.state.data?.problem ? 0 : 6e5), refetchInterval: (q) => (q.state.data?.problem && q.state.dataUpdateCount < 5 ? 2e4 : false) });
+  // On a first visit the summary and links can arrive just after the title itself.
+  const thin = !t.overview || !t.tmdbId;
+  useEffect(() => { if (x && thin) void client.invalidateQueries({ queryKey: ['title'] }); }, [!!x]);
   const s = t.state, eps: Episode[] = t.episodes;
   const targets = (features.data?.instances ?? []).filter((i: any) => (i.type === 'radarr') === (t.kind === 'movie') && !t.library.some((l: any) => l.id === i.id));
   const years = t.kind === 'show' && t.year ? `${t.year}–${t.endYear ?? (t.status === 'ended' ? '' : 'now')}` : t.year;
@@ -29,7 +32,7 @@ function Detail({ t, user }: { t: any; user: User }) {
     <div>
       <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
       <div className="facts num"><span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
-      <Ratings t={t} x={x} />
+      <Ratings t={t} x={x} waiting={waiting} />
       <div className="row">
         {t.kind === 'movie' && <button className={`btn ${s.plays ? '' : 'main'}`} onClick={() => setDialog('when')}><Check size={17} />{s.plays ? `Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}` : 'Mark watched'}</button>}
         {t.kind === 'show' && <button className={`btn ${s.followed ? 'on' : ''}`} aria-pressed={s.followed} onClick={() => state.mutate({ followed: !s.followed })}><Tv size={17} />{s.followed ? 'Following' : 'Follow'}</button>}
@@ -44,9 +47,10 @@ function Detail({ t, user }: { t: any; user: User }) {
     <div className="below" style={{ gridColumn: 2 }}>
       <div className="row"><div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} className={s.rating >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={s.rating === n} onClick={() => state.mutate({ rating: s.rating === n ? null : n })}><i /></button>)}</div><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
       {x?.tagline && <p className="tagline">{x.tagline}</p>}
-      {t.overview ? <p className="overview">{t.overview}</p> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
+      {t.overview ? <p className="overview">{t.overview}</p> : waiting ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
       <div className="facts small">{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.map((l: any) => <Link key={l.id} to={`/lists/${l.id}`}>{l.name}</Link>)}{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb</a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB</a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB</a>}</div>
       {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
+      {waiting && <Bones label="Loading the cast and details"><AboutBones /></Bones>}
       {x && <About x={x} show={t.kind === 'show'} />}
       {t.kind === 'show' && <section style={{ marginTop: 26 }}>
         <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
@@ -64,13 +68,25 @@ function ageRating(c: Record<string, string>) {
   const at = [new Intl.Locale(navigator.language).region, 'US', 'GB'].find((r) => r && c[r]);
   return at && `${c[at]} (${countryName(at)})`;
 }
-function Ratings({ t, x }: { t: any; x: any }) {
+const SummaryBones = () => <div className="lines" style={{ maxWidth: '68ch', margin: '22px 0' }}><Bone /><Bone w="96%" /><Bone w="62%" /></div>;
+const AboutBones = () => <>
+  <div className="about">{[110, 150, 90, 120, 140].map((w, i) => <div key={i} className="lines"><Bone w={64} h={11} /><Bone w={w} /></div>)}</div>
+  <Bone w={56} h={20} />
+  <ul className="cast" style={{ overflow: 'hidden' }}>{Array.from({ length: 10 }, (_, i) => <li key={i}><Bone w={96} h={128} r={8} /><Bone w={80} h={11} /><Bone w={56} h={11} /></li>)}</ul>
+</>;
+/** The first visit to a title can take a few seconds, while its details are fetched. */
+const TitleBones = () => <Bones label="Loading" className="detail">
+  <span className="poster" />
+  <div className="lines"><Bone w="min(100%, 380px)" h={46} r={8} /><Bone w="min(80%, 300px)" /><Bone w="min(90%, 330px)" h={24} /><Bone w="min(100%, 460px)" h={38} r={8} /></div>
+  <div className="below" style={{ gridColumn: 2 }}><SummaryBones /><AboutBones /></div>
+</Bones>;
+function Ratings({ t, x, waiting }: { t: any; x: any; waiting: boolean }) {
   const s = x?.scores ?? {};
   const rows = ([
     ['IMDb', '/imdb.svg', t.rating?.toFixed(1), `${num(t.votes)} votes`], ['Rotten Tomatoes', '/rottentomatoes.svg', s.tomatoes && `${s.tomatoes}%`, 'critics'],
     ['Metacritic', '/metacritic.svg', s.metacritic, 'critics'], ['TMDB', '/tmdb.svg', x?.tmdbRating && `${Math.round(x.tmdbRating * 10)}%`, x && `${num(x.tmdbVotes ?? 0)} votes`],
   ] as [string, string, string | number | null, string][]).filter(([, , v]) => v);
-  return rows.length > 0 && <ul className="ratings num" aria-label="Ratings">{rows.map(([name, logo, v, from]) => <li key={name} title={`${name}, ${from}`}><img src={logo} alt={name} />{v}</li>)}</ul>;
+  return (rows.length > 0 || waiting) && <ul className="ratings num" aria-label="Ratings">{rows.map(([name, logo, v, from]) => <li key={name} title={`${name}, ${from}`}><img src={logo} alt={name} />{v}</li>)}{waiting && [84, 70, 96].map((w) => <li key={w} className="bones" aria-hidden><Bone w={w} h={24} /></li>)}</ul>;
 }
 function About({ x, show }: { x: any; show: boolean }) {
   const facts = ([
