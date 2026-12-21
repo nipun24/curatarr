@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, Check, Clapperboard, ExternalLink, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
+import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ExternalLink, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
-import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Strip, useAct, useLists } from '../ui.tsx';
+import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, useTrack } from '../ui.tsx';
 
 export function TitlePage({ user }: { user: User }) {
   const { id } = useParams();
@@ -24,6 +24,7 @@ function Detail({ t, user }: { t: any; user: User }) {
   // On a first visit the summary and links can arrive just after the title itself.
   const thin = !t.overview || !t.tmdbId;
   useEffect(() => { if (x && thin) void client.invalidateQueries({ queryKey: ['title'] }); }, [!!x]);
+  const track = useTrack({ id: t.id, title: t.title, watchlist: t.state.watchlist });
   const s = t.state, eps: Episode[] = t.episodes;
   const targets = (features.data?.instances ?? []).filter((i: any) => (i.type === 'radarr') === (t.kind === 'movie') && !t.library.some((l: any) => l.id === i.id));
   // The same test as the Status filter: an end year from IMDb, or the episode source saying so.
@@ -36,7 +37,9 @@ function Detail({ t, user }: { t: any; user: User }) {
       <div className="facts num">{run && <span className={`airing ${run.toLowerCase()}`}>{run}</span>}<span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
       <Ratings t={t} x={x} waiting={waiting} />
       <div className="row">
-        {t.kind === 'movie' && <button className={`btn ${s.plays ? '' : 'main'}`} onClick={() => setDialog('when')}><Check size={17} />{s.plays ? `Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}` : 'Mark watched'}</button>}
+        {t.kind === 'movie' && !s.plays && <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={17} />Mark watched</button>}
+        {t.kind === 'movie' && <button className="btn" onClick={() => setDialog('when')}>{s.plays ? <><Check size={17} />{`Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}`}</> : <><CalendarDays size={17} />Another date</>}</button>}
+        {t.next && <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={17} />Mark {code(t.next.season, t.next.number)} watched</button>}
         {t.kind === 'show' && <button className={`btn ${s.followed ? 'on' : ''}`} aria-pressed={s.followed} onClick={() => state.mutate({ followed: !s.followed })}><Tv size={17} />{s.followed ? 'Following' : 'Follow'}</button>}
         <button className={`btn ${s.watchlist ? 'on' : ''}`} aria-pressed={s.watchlist} onClick={() => state.mutate({ watchlist: !s.watchlist })}><Bookmark size={17} fill={s.watchlist ? 'currentColor' : 'none'} />Watchlist</button>
         <button className="btn" onClick={() => setDialog('list')}><ListPlus size={17} />Add to list</button>
@@ -47,7 +50,7 @@ function Detail({ t, user }: { t: any; user: User }) {
       </div>
     </div>
     <div className="below" style={{ gridColumn: 2 }}>
-      <div className="row"><div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} className={s.rating >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={s.rating === n} onClick={() => state.mutate({ rating: s.rating === n ? null : n })}><i /></button>)}</div><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
+      <div className="row"><Stars value={s.rating} onRate={(rating) => state.mutate({ rating })} /><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
       {x?.tagline && <p className="tagline">{x.tagline}</p>}
       {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
       <div className="places small">{(t.library.length > 0 || t.lists.length > 0) && <div>{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.length > 0 && <span className="soft">In your lists</span>}{t.lists.map((l: any) => <Link key={l.id} className="chip" to={`/lists/${l.id}`}>{l.name}</Link>)}</div>}
@@ -112,7 +115,12 @@ function Plays({ plays }: { plays: any[] }) {
   return <div className="rows">{plays.map((p) => <div key={p.id}><span className="grow num">{fmtDate(p.watchedAt)}</span><span className="small soft">{p.source}</span><button className="btn quiet" onClick={() => remove.mutate(p.id)}>Remove</button></div>)}</div>;
 }
 function Seasons({ eps }: { eps: Episode[] }) {
-  const watch = useAct((ids: number[]) => post('episodes/watch', { ids }), (r, ids) => say(`${r.changed} episode${r.changed === 1 ? '' : 's'} watched`, () => undo.mutate(ids)));
+  const watch = useAct((ids: number[]) => post('episodes/watch', { ids }), (r, ids) => {
+    // Ticking an episode in the middle often means the ones before it were seen too.
+    const e = ids.length === 1 ? eps.find((x) => x.id === ids[0]) : undefined;
+    const before = e && e.season > 0 ? eps.filter((x) => x.season > 0 && x.aired && !x.watchedAt && (x.season < e.season || (x.season === e.season && x.number < e.number))).map((x) => x.id) : [];
+    say(`${r.changed} episode${r.changed === 1 ? '' : 's'} watched`, () => undo.mutate(ids), before.length ? { label: `Also mark the ${before.length} before it`, run: () => watch.mutate(before) } : undefined);
+  });
   const undo = useAct((ids: number[]) => post('episodes/unwatch', { ids }));
   const seasons = seasonsOf(eps);
   const current = seasons.find(([n, es]) => n > 0 && es.some((e) => e.aired && !e.watchedAt))?.[0];

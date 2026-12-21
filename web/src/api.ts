@@ -19,13 +19,14 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 }
 export const post = <T = any>(p: string, b: unknown = {}) => api<T>(p, 'POST', b);
 export const put = <T = any>(p: string, b: unknown) => api<T>(p, 'PUT', b);
+export const patch = <T = any>(p: string, b: unknown) => api<T>(p, 'PATCH', b);
 export const del = (p: string) => api(p, 'DELETE');
 
 export const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500), refetchOnWindowFocus: false } },
 });
 /** Tracking changes touch most screens, so refresh everything that is on show. */
-export const refresh = () => client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'auth' && q.queryKey[0] !== 'facets' });
+export const refresh = () => client.invalidateQueries({ predicate: (q) => !['auth', 'facets', 'track'].includes(q.queryKey[0] as string) });
 
 export type Kind = 'movie' | 'show';
 export interface User { id: number; username: string; displayName: string; email: string | null; role: 'admin' | 'user'; disabled: boolean; hasPassword: boolean; hasApiKey: boolean }

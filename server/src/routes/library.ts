@@ -10,7 +10,8 @@ import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
 import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
 import { plexLink } from '../plex.ts';
-import { publicTitle, resolveTitle, search, ensureEpisode, type Title } from '../titles.ts';
+import { searchBest } from '../search.ts';
+import { publicTitle, resolveTitle, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
 import { choices, ensureStreaming } from '../streaming.ts';
 import * as track from '../tracking.ts';
@@ -34,12 +35,25 @@ export function decorate(userId: number, titles: Title[]) {
   }));
 }
 
+/** Shows with aired episodes left to watch, the one watched last first. */
+const underway = (uid: number) => track.showProgress(uid).filter((s) => !s.dropped_at && s.watched < s.aired);
+const upNext = (uid: number, titleId: number) => {
+  const e = track.nextEpisode(uid, titleId);
+  return { next: e ? track.publicEpisode(e) : null, known: !!e || !!get('SELECT 1 FROM episodes WHERE title_id = ?', titleId) };
+};
+/** Movies this person may have just seen: a few they planned to watch, then what is talked about now. */
+function maybeSeen(uid: number, limit: number): Title[] {
+  const planned = all<Title>(`SELECT t.* FROM user_titles u JOIN titles t ON t.id = u.title_id WHERE u.user_id = ? AND u.watchlisted_at IS NOT NULL AND t.kind = 'movie' AND t.votes > 0
+    AND NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = u.user_id AND p.title_id = t.id) ORDER BY u.watchlisted_at DESC LIMIT ?`, uid, Math.ceil(limit / 3));
+  return [...planned, ...evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideWatchlisted: true, hideDropped: true, lastYears: 1 }), uid, limit - planned.length)];
+}
+
 export default async function (app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
 
   app.get('/search', async (req) => {
     const q = parse(z.object({ q: z.string().max(200), kind: Kind.optional(), limit: z.coerce.number().int().min(1).max(60).default(30) }), req.query);
-    return decorate(req.user!.id, search(q.q, q.kind, q.limit));
+    return decorate(req.user!.id, await searchBest(q.q, q.kind, q.limit, req.user!.id));
   });
   app.post('/discover', async (req) => {
     const r = parse(Rules, (req.body as any)?.rules);
@@ -51,17 +65,40 @@ export default async function (app: FastifyInstance) {
   app.get('/facets', async () => facets());
   app.get('/streaming', async (req) => choices(parse(z.object({ country: z.string().regex(/^[A-Z]{2}$/) }), req.query).country));
 
+  /** Rows for tracking: what was searched for or, before anything is typed, what is most likely. Shows come with the episode that is up next. */
+  app.get('/track', async (req) => {
+    const uid = req.user!.id;
+    const { q } = parse(z.object({ q: z.string().max(200).default('') }), req.query);
+    const found = q.trim().length > 1 ? await searchBest(q, undefined, 8, uid) : [...underway(uid).slice(0, 4).map((s) => getTitle(s.title_id)), ...maybeSeen(uid, 4)];
+    return decorate(uid, found).map((t) => (t.kind === 'movie' ? t : { ...t, ...upNext(uid, t.id) }));
+  });
+  /** One tap: a movie, or the next episode of a show, was watched just now. */
+  app.post('/titles/:id/track', async (req) => {
+    const uid = req.user!.id, t = getTitle(idOf(req.params));
+    if (t.kind === 'show' && !track.nextEpisode(uid, t.id)) {
+      // Nobody opened this show before, or a new episode came out since.
+      const old = !t.meta_refreshed_at || Date.now() - Date.parse(t.meta_refreshed_at) > 3600_000;
+      if (old) await refreshShowOnce(t).catch(() => {});
+      if (!get('SELECT 1 FROM episodes WHERE title_id = ?', t.id)) throw new AppError(409, `The episodes of ${t.title} could not be loaded. ${refreshState(t.id).problem ?? 'No source knows them yet.'}`);
+    }
+    const { playId, episode } = track.trackNext(uid, t.id);
+    return { playId, episode: episode && track.publicEpisode(episode), ...(t.kind === 'show' ? upNext(uid, t.id) : {}) };
+  });
+  app.patch('/plays/:id', async (req) => {
+    track.movePlay(req.user!.id, idOf(req.params), parse(z.object({ watchedAt: z.iso.datetime({ offset: true }) }), req.body).watchedAt);
+    return { ok: true };
+  });
+
   app.get('/home', async (req) => {
     const uid = req.user!.id;
-    const shows = track.showProgress(uid).filter((s) => !s.dropped_at && s.watched < s.aired);
-    const next = shows.slice(0, 24).flatMap((s) => {
+    const shows = underway(uid);
+    const next = shows.slice(0, 6).flatMap((s) => {
       const e = track.nextEpisode(uid, s.title_id);
       return e ? [{ title: decorate(uid, [getTitle(s.title_id)])[0], episode: track.publicEpisode(e), strip: track.episodeStrip(uid, s.title_id), aired: s.aired, watched: s.watched }] : [];
     });
     const upcoming = track.upcoming(uid, 14).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
-    const recent = all<any>('SELECT p.id, p.watched_at watchedAt, t.id titleId, t.title, t.kind, e.season, e.number, e.name FROM plays p JOIN titles t ON t.id = p.title_id LEFT JOIN episodes e ON e.id = p.episode_id WHERE p.user_id = ? ORDER BY p.watched_at DESC LIMIT 8', uid);
-    const trending = decorate(uid, evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideWatchlisted: true, lastYears: 2 }), uid, 12));
-    return { next, upcoming, recent, trending, stats: track.stats(uid), catalogReady: catalogReady() };
+    const recent = all<any>('SELECT p.id, p.watched_at watchedAt, t.id titleId, t.title, t.kind, e.season, e.number, e.name FROM plays p JOIN titles t ON t.id = p.title_id LEFT JOIN episodes e ON e.id = p.episode_id WHERE p.user_id = ? ORDER BY p.watched_at DESC LIMIT 5', uid);
+    return { next, waiting: shows.length, upcoming: upcoming.slice(0, 5), recent, movies: decorate(uid, maybeSeen(uid, 12)), stats: track.stats(uid), catalogReady: catalogReady() };
   });
   app.get('/calendar', async (req) => {
     const q = parse(z.object({ from: z.coerce.number().int().min(-60).max(0).default(-7), days: z.coerce.number().int().min(1).max(120).default(45) }), req.query);
@@ -114,7 +151,7 @@ export default async function (app: FastifyInstance) {
     }
     const episodes = t.kind === 'show' ? all<track.Episode & { last: string | null }>('SELECT e.*, (SELECT max(watched_at) FROM plays p WHERE p.user_id = ? AND p.title_id = e.title_id AND p.episode_id = e.id) last FROM episodes e WHERE e.title_id = ? ORDER BY e.season, e.number', uid, t.id) : [];
     return {
-      ...publicTitle(t), ...refreshState(t.id), state: track.userState(uid, t.id),
+      ...publicTitle(t), ...refreshState(t.id), next: t.kind === 'show' ? upNext(uid, t.id).next : null, state: track.userState(uid, t.id),
       episodes: episodes.map((e) => ({ ...track.publicEpisode(e), watchedAt: e.last })),
       plays: all('SELECT id, watched_at watchedAt, source FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS NULL ORDER BY watched_at DESC', uid, t.id),
       library: all('SELECT i.id, i.name, l.has_file hasFile, l.monitored FROM arr_library l JOIN arr_instances i ON i.id = l.instance_id WHERE l.title_id = ?', t.id),

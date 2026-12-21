@@ -1,0 +1,99 @@
+import { beforeAll, expect, test } from 'vitest';
+import { admin, boot, mock, seedCatalog, TITLES } from './helpers.ts';
+
+let answer: 'yes' | 'slow' | 'no' = 'yes';
+const tmdb = await mock(async (r) => {
+  const u = new URL(r.url, 'http://x');
+  if (u.pathname !== '/search/multi') return undefined;
+  if (answer === 'slow') await new Promise((ok) => setTimeout(ok, 1500));
+  if (answer === 'no') return { status: 404, body: {} };
+  return { body: { results: [
+    { media_type: 'movie', id: 1003596, title: 'Avengers: Doomsday', release_date: `${YEAR}-12-18`, popularity: 400, vote_count: 3 },
+    { media_type: 'person', id: 5, name: 'Doomsday' },
+    { media_type: 'movie', id: 7000, title: 'Doomsday Diaries', release_date: '2011-01-01', popularity: 1, vote_count: 40 },
+    { media_type: 'movie', id: 7001, title: 'Doomsday Nobody', release_date: '2012-01-01', popularity: 1, vote_count: 0 },
+  ] } };
+});
+const YEAR = new Date().getUTCFullYear();
+const t = await boot({ TMDB_URL: tmdb.url });
+const { saveSettings } = await import('../src/settings.ts');
+const { search } = await import('../src/search.ts');
+let c: Awaited<ReturnType<typeof admin>>;
+beforeAll(async () => {
+  c = await admin(t);
+  await seedCatalog(t, [...TITLES,
+    { id: 'tt0483607', title: 'Doomsday', year: 2008, runtime: 113, genres: 'Action', rating: 5.9, votes: 83000 },
+    { id: 'tt9100001', title: 'Doomsday', year: 2017, rating: 5.9, votes: 56 },
+    { id: 'tt9100002', title: 'Doomsday Book', year: 2012, rating: 5.8, votes: 3700 },
+    { id: 'tt21357150', title: 'Avengers: Doomsday', year: YEAR, genres: 'Action' },
+    { id: 'tt4154796', title: 'Avengers: Endgame', year: 2019, rating: 8.4, votes: 1300000 },
+    { id: 'tt10872600', title: 'Spider-Man: No Way Home', year: 2021, rating: 8.2, votes: 1000000 },
+    { id: 'tt11286314', title: "Don't Look Up", year: 2021, rating: 7.2, votes: 600000 },
+  ]);
+});
+const names = (q: string) => search(q, undefined, 8).map((x) => `${x.title} ${x.year}`);
+const id = (imdb: string) => t.get<{ id: number }>('SELECT id FROM titles WHERE imdb_id = ?', imdb)!.id;
+
+test('a known title beats an unknown one with the exact name', () => {
+  expect(names('doomsday').slice(0, 3)).toEqual(['Doomsday 2008', 'Doomsday Book 2012', 'Doomsday 2017']);
+});
+
+test('names may be typed loosely', () => {
+  expect(names('spiderman')[0]).toBe('Spider-Man: No Way Home 2021');
+  expect(names('dont look')[0]).toBe("Don't Look Up 2021");
+  expect(names('avengrs endgame')[0]).toBe('Avengers: Endgame 2019');
+  expect(names('braeking bad')[0]).toBe('Breaking Bad 2008');
+  expect(names('endgame movie')[0]).toBe('Avengers: Endgame 2019');
+  expect(names('dune 1984')[0]).toBe('Dune 1984');
+  expect(names('zzzz')).toEqual([]);
+});
+
+test('new releases come first when TMDB says they are popular, and nothing breaks without it', async () => {
+  const find = async (q: string) => (await c.get(`track?q=${q}`)).json.map((x: any) => x.title);
+  saveSettings('tmdb', { apiKey: 'k' });
+  const found = await find('doomsday');
+  expect(found[0]).toBe('Avengers: Doomsday');
+  expect(found).toContain('Doomsday Diaries'); // not in the catalogue, but known well enough to track
+  expect(found).not.toContain('Doomsday Nobody');
+  await find('Doomsday');
+  expect(tmdb.seen.length).toBe(1); // the answer is remembered
+  answer = 'slow';
+  const from = Date.now();
+  expect((await find('dooms'))[0]).toBe('Doomsday');
+  expect(Date.now() - from).toBeLessThan(1300);
+  answer = 'no';
+  expect((await find('doomsda'))[0]).toBe('Doomsday');
+});
+
+test('a movie takes one request, and its time can be changed or taken back', async () => {
+  const dune = id('tt1160419');
+  await c.put(`titles/${dune}/state`, { watchlist: true });
+  expect((await c.get('home')).json.movies[0].title).toBe('Dune'); // planned to watch
+  const r = (await c.post(`titles/${dune}/track`)).json;
+  expect(r).toMatchObject({ playId: expect.any(Number), episode: null });
+  expect((await c.get('home')).json.movies.map((x: any) => x.id)).not.toContain(dune);
+  expect((await c.call('PATCH', `plays/${r.playId}`, { watchedAt: '2024-05-01T20:00:00Z' })).status).toBe(200);
+  expect((await c.get(`titles/${dune}`)).json.state.lastWatched).toBe('2024-05-01T20:00:00.000Z');
+  expect((await c.call('PATCH', `plays/${r.playId}`, { watchedAt: '2199-05-01T20:00:00Z' })).status).toBe(400);
+  await c.post('users', { username: 'bob', password: 'another horse', role: 'user' });
+  const bob = t.client();
+  await bob.post('auth/login', { username: 'bob', password: 'another horse' });
+  expect((await bob.call('PATCH', `plays/${r.playId}`, { watchedAt: '2024-05-01T20:00:00Z' })).status).toBe(404);
+  expect((await c.del(`plays/${r.playId}`)).status).toBe(200);
+  expect((await c.get(`titles/${dune}`)).json.state.plays).toBe(0);
+});
+
+test('a show moves on one episode at a time, also when it was never opened', async () => {
+  const show = id('tt0903747');
+  expect(t.get('SELECT count(*) n FROM episodes WHERE title_id = ?', show)).toEqual({ n: 0 });
+  const first = (await c.get('track?q=breaking')).json[0];
+  expect(first).toMatchObject({ title: 'Breaking Bad', next: null, known: false });
+  const a = (await c.post(`titles/${show}/track`)).json;
+  expect(a).toMatchObject({ episode: { season: 1, number: 1 }, next: { season: 1, number: 2 }, known: true });
+  for (let i = 0; i < 5; i++) await c.post(`titles/${show}/track`);
+  const done = await c.post(`titles/${show}/track`);
+  expect(done.status).toBe(409); expect(done.json.error).toMatch(/no aired episode/);
+  await c.del(`plays/${a.playId}`);
+  expect((await c.get('track')).json[0]).toMatchObject({ id: show, next: { season: 1, number: 1 } });
+  expect((await c.get(`titles/${show}`)).json.next).toMatchObject({ season: 1, number: 1 });
+});

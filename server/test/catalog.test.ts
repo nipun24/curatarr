@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { boot, datasets, mock, seedCatalog, TITLES } from './helpers.ts';
 
 const t = await boot();
-const titles = await import('../src/titles.ts');
+const titles = { ...await import('../src/titles.ts'), ...await import('../src/search.ts') };
 const { refreshCatalog, offlineEpisodes } = await import('../src/catalog/refresh.ts');
 const row = (imdb: string) => t.get<any>('SELECT * FROM titles WHERE imdb_id = ?', imdb);
 

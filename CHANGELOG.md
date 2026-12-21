@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Track anything in seconds: a Track button on every page (or press `/`), and a search on Home. One tap records it. The date and a rating are optional.
+- Search understands typos and loose spelling, and puts what people know first. With a TMDB key, popular new releases lead too.
+- A simpler Home: what you watch now, movies you may have just seen, and little else.
 - Filter by streaming service and country, in Discover and in smart lists, with a TMDB key.
 - Show pages say whether a show has ended or is continuing, and set your lists apart from links to other sites.
 

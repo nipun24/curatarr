@@ -2,21 +2,24 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bookmark, Check, HardDrive, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties, useLayoutEffect } from 'react';
 import { Link } from 'react-router';
-import { api, compact, num, put, refresh, type List, type Title } from './api.ts';
+import { api, code, compact, del, num, post, put, refresh, type List, type Title } from './api.ts';
 
 // ---- Messages ----
-type Toast = { id: number; text: string; error?: boolean; undo?: () => void };
+type Toast = { id: number; text: string; error?: boolean; undo?: () => void; more?: { label: string; run: () => void } };
 let push: (t: Omit<Toast, 'id'>) => void = () => {};
-export const say = (text: string, undo?: () => void) => push({ text, undo });
+export const say = (text: string, undo?: () => void, more?: Toast['more']) => push({ text, undo, more });
 export const sayError = (e: unknown) => push({ text: e instanceof Error ? e.message : String(e), error: true });
 export function Toasts() {
   const [items, set] = useState<Toast[]>([]);
   useEffect(() => {
     push = (t) => { const id = Math.random(); set((x) => [...x.slice(-2), { ...t, id }]); setTimeout(() => set((x) => x.filter((y) => y.id !== id)), t.error || t.undo ? 8000 : 3500); };
   }, []);
+  const ref = useRef<HTMLDivElement>(null);
+  // A popover shown last is drawn above an open dialog.
+  useEffect(() => { const el = ref.current; if (!el?.showPopover) return; if (el.matches(':popover-open')) el.hidePopover(); if (items.length) el.showPopover(); }, [items]);
   const drop = (id: number) => set((x) => x.filter((y) => y.id !== id));
-  return <div className="toasts" role="status" aria-live="polite">{items.map((t) => (
-    <div key={t.id} className={`toast ${t.error ? 'err' : ''}`}>{t.text}{t.undo && <button onClick={() => { t.undo!(); drop(t.id); }}>Undo</button>}{t.error && <button aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button>}</div>
+  return <div ref={ref} popover="manual" className="toasts" role="status" aria-live="polite">{items.map((t) => (
+    <div key={t.id} className={`toast ${t.error ? 'err' : ''}`}>{t.text}{t.more && <button onClick={() => { t.more!.run(); drop(t.id); }}>{t.more.label}</button>}{t.undo && <button onClick={() => { t.undo!(); drop(t.id); }}>Undo</button>}{t.error && <button aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button>}</div>
   ))}</div>;
 }
 /** Runs an action, reports failures, and refreshes what is on screen. */
@@ -44,10 +47,10 @@ export function Load<T>({ q, wait, children }: { q: { data?: T; error: Error | n
 export const Seg = <T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) => (
   <div className="seg" role="group" aria-label={label}>{options.map(([v, l]) => <button key={v} type="button" className={v === value ? 'active' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}</div>
 );
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, wide, className }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
-  return <dialog ref={ref} className={wide ? 'wide' : undefined} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+  return <dialog ref={ref} className={wide ? 'wide' : className} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
     <div className="stack"><div className="row between"><h2>{title}</h2><button className="btn quiet icon" aria-label="Close" onClick={() => ref.current!.close()}><X size={18} /></button></div>{children}</div>
   </dialog>;
 }
@@ -63,6 +66,13 @@ export function Copy({ value, label }: { value: string; label: string }) {
 export const useDebounced = <T,>(v: T, ms = 300) => { const [d, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]); return d; };
 export const useLists = () => useQuery({ queryKey: ['lists'], queryFn: () => api<List[]>('lists') });
 
+export const Stars = ({ value, onRate }: { value: number | null; onRate: (n: number | null) => void }) => <div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" className={(value ?? 0) >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={value === n} onClick={() => onRate(value === n ? null : n)}><i /></button>)}</div>;
+/** Records a movie, or the next episode of a show, with one tap. */
+export function useTrack(t: { id: number; title: string; watchlist?: boolean }) {
+  const undo = useAct(async (playId: number) => { await del(`plays/${playId}`); if (t.watchlist) await put(`titles/${t.id}/state`, { watchlist: true }); });
+  return useAct(() => post(`titles/${t.id}/track`), (r) => say(`${t.title}${r.episode ? ` ${code(r.episode.season, r.episode.number)}` : ''} watched`, () => undo.mutate(r.playId)));
+}
+
 // ---- Titles ----
 const HUES = [348, 14, 32, 152, 176, 204, 232, 266, 300];
 export function Poster({ id, title, year, tiny }: { id: number; title: string; year?: number | null; tiny?: boolean }) {
@@ -73,7 +83,8 @@ export function Poster({ id, title, year, tiny }: { id: number; title: string; y
     {state !== 'none' && <img src={`/api/v1/titles/${id}/poster`} alt="" loading="lazy" style={{ opacity: state === 'ok' ? 1 : 0 }} onLoad={() => set('ok')} onError={() => set('none')} />}
   </span>;
 }
-export function Card({ t, extra, why }: { t: Title; extra?: ReactNode; why?: (t: Title) => void }) {
+export function Card({ t, extra, why, big }: { t: Title; extra?: ReactNode; why?: (t: Title) => void; big?: boolean }) {
+  const seen = useTrack(t);
   const act = useAct(() => put(`titles/${t.id}/state`, { watchlist: !t.watchlist }), t.watchlist ? 'Taken off your watchlist' : 'On your watchlist');
   return <div className="card">
     <Link to={`/title/${t.id}`}>
@@ -84,6 +95,8 @@ export function Card({ t, extra, why }: { t: Title; extra?: ReactNode; why?: (t:
     </Link>
     {why && <button type="button" className="ask" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
     {extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
+    {t.kind === 'movie' && (big ? <button type="button" className="btn seen" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={16} />Track</button>
+      : !extra && !t.watched && <button type="button" className="quick second" title="Mark watched" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={18} /></button>)}
   </div>;
 }
 export const Grid = ({ items, extra, why }: { items: Title[]; extra?: (t: Title) => ReactNode; why?: (t: Title) => void }) => <div className="grid">{items.map((t) => <Card key={t.id} t={t} extra={extra?.(t)} why={why} />)}</div>;

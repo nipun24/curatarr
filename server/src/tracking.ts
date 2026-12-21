@@ -121,6 +121,23 @@ export function markMovie(userId: number, titleId: number, at: string) {
   return addPlay({ userId, titleId, at, source: 'manual' });
 }
 
+/** Moves a viewing to another time. */
+export function movePlay(userId: number, playId: number, at: string) {
+  const p = get<{ title_id: number }>('SELECT title_id FROM plays WHERE id = ? AND user_id = ?', playId, userId);
+  if (!p) throw new AppError(404, 'That entry does not exist');
+  if (Date.parse(at) > Date.now() + 60_000) throw new AppError(400, 'Choose a time that has passed');
+  run('UPDATE plays SET watched_at = ? WHERE id = ?', new Date(at).toISOString(), playId);
+}
+const lastPlay = (userId: number, titleId: number, episodeId: number | null) =>
+  get<{ id: number }>('SELECT id FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS ? ORDER BY id DESC LIMIT 1', userId, titleId, episodeId)!.id;
+/** Records a movie, or the next episode of a show, as watched now. */
+export function trackNext(userId: number, titleId: number): { playId: number; episode: Episode | null } {
+  const t = getTitle(titleId), e = t.kind === 'show' ? nextEpisode(userId, titleId) : undefined;
+  if (t.kind === 'show' && !e) throw new AppError(409, `There is no aired episode of ${t.title} left to watch`);
+  addPlay({ userId, titleId, episodeId: e?.id ?? null, at: now(), source: 'manual' });
+  return { playId: lastPlay(userId, titleId, e?.id ?? null), episode: e ?? null };
+}
+
 export function stats(userId: number) {
   return get<{ movies: number; episodes: number; minutes: number; shows: number }>(
     `SELECT count(CASE WHEN p.episode_id IS NULL THEN 1 END) movies, count(p.episode_id) episodes, count(DISTINCT CASE WHEN p.episode_id IS NOT NULL THEN p.title_id END) shows,

@@ -158,21 +158,3 @@ export const publicTitle = (t: Title) => ({
   trend: Math.round(t.trend), status: t.status, overview: t.overview, imdbId: t.imdb_id, tmdbId: t.tmdb_id, tvdbId: t.tvdb_id, metaSource: t.meta_source,
 });
 
-export function search(q: string, kind: Kind | undefined, limit: number): Title[] {
-  const id = q.trim().match(/tt\d{5,}/)?.[0];
-  if (id) return all<Title>('SELECT * FROM titles WHERE imdb_id = ?', id);
-  const year = q.match(/\b(19|20)\d{2}\b(?=\D*$)/)?.[0];
-  const terms = (q.normalize('NFKD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 10);
-  if (!terms.length) return [];
-  const find = (words: string[], y?: string) => all<Title>(
-    `SELECT t.* FROM titles_fts f JOIN titles t ON t.id = f.rowid WHERE titles_fts MATCH ? ${kind ? 'AND t.kind = ?' : ''} ${y ? 'AND t.year = ?' : ''}
-     ORDER BY (t.norm = ? OR t.norm_original = ?) * 4 + ln(t.votes + 1) / 3 + ln(t.trend + 1) / 6 DESC LIMIT ?`,
-    words.map((w, i) => `"${w}"${i === words.length - 1 ? '*' : ''}`).join(' '), ...(kind ? [kind] : []), ...(y ? [Number(y)] : []), norm(words.join('')), norm(words.join('')), limit);
-  const rows = find(terms);
-  if (year && terms.length > 1 && terms.at(-1) === year) {
-    const dated = find(terms.slice(0, -1), year);
-    return [...dated, ...rows.filter((r) => !dated.some((d) => d.id === r.id))].slice(0, limit);
-  }
-  return rows;
-}
-

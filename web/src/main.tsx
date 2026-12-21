@@ -2,8 +2,8 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import './style.css';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { CalendarDays, ChartColumn, Compass, Download, House, Library, ListFilter, LogOut, Settings as Cog } from 'lucide-react';
-import { StrictMode, useEffect } from 'react';
+import { CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, Settings as Cog } from 'lucide-react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { api, client, post, type User } from './api.ts';
@@ -16,6 +16,7 @@ import { EditList, ListPage, Lists } from './pages/Lists.tsx';
 import { Settings } from './pages/Settings.tsx';
 import { Statistics } from './pages/Statistics.tsx';
 import { TitlePage } from './pages/Title.tsx';
+import { TrackDialog } from './Track.tsx';
 import { Failed, sayError, Toasts } from './ui.tsx';
 
 export interface AuthState { user: User | null; needsSetup: boolean; oidc: { name: string } | null; localLogin: boolean }
@@ -24,7 +25,19 @@ const NAV = [['/', House, 'Home'], ['/discover', Compass, 'Discover'], ['/librar
 function App() {
   const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<AuthState>('auth/state'), staleTime: 60_000 });
   const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const [tracking, setTracking] = useState(false);
+  useEffect(() => { window.scrollTo(0, 0); setTracking(false); }, [pathname]);
+  const signedIn = !!auth.data?.user;
+  useEffect(() => {
+    if (!signedIn) return;
+    const key = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]');
+      if (document.querySelector('dialog[open]') || !(((e.metaKey || e.ctrlKey) && e.key === 'k') || (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey))) return;
+      e.preventDefault(); setTracking(true);
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [signedIn]);
   if (!auth.data) return auth.error ? <div className="gate"><div><Failed error={auth.error} retry={() => void auth.refetch()} /></div></div> : null;
   const { user } = auth.data;
   if (!user) return <Gate state={auth.data} />;
@@ -32,6 +45,7 @@ function App() {
   return <div className="shell">
     <nav className="nav" aria-label="Main">
       <Link className="brand" to="/"><img src="/icon.svg" alt="" />Curatarr</Link>
+      <button className="item track" title="Track something you watched (press /)" onClick={() => setTracking(true)}><Check size={19} strokeWidth={2.6} />Track<kbd>/</kbd></button>
       {NAV.map(([to, Icon, label]) => <NavLink key={to} to={to} end={to === '/'} className="item"><Icon size={19} />{label}</NavLink>)}
       <NavLink to="/calendar" className="item wide"><CalendarDays size={19} />Calendar</NavLink>
       <NavLink to="/statistics" className="item wide"><ChartColumn size={19} />Statistics</NavLink>
@@ -47,6 +61,7 @@ function App() {
         <Route path="/import" element={<Import />} /><Route path="/settings/:tab?" element={<Settings user={user} onLeave={() => void leave()} />} /><Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </main>
+    {tracking && <TrackDialog onClose={() => setTracking(false)} />}
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><BrowserRouter><App /><Toasts /></BrowserRouter></QueryClientProvider></StrictMode>);
