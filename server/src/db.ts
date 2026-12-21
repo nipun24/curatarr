@@ -209,6 +209,10 @@ export const migrations: string[] = [
   CREATE INDEX suggestions_title ON suggestions(title_id);
   CREATE TABLE suggestion_runs (user_id INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE, made_at TEXT NOT NULL);
   `,
+  `
+  -- Plays somebody does not want to hear about, such as home videos. Kept when the history is read again.
+  ALTER TABLE plex_missed ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(file: string): Db {

@@ -4,7 +4,7 @@ import { enqueue } from './jobs.ts';
 import { errText, log } from './log.ts';
 import { HttpError, json } from './net.ts';
 import { getRaw, getSettings, setRaw } from './settings.ts';
-import { ensureEpisode, matchTitle, resolveTitle, type Ids, type Title } from './titles.ts';
+import { ensureEpisode, matchTitle, norm, resolveTitle, type Ids, type Title } from './titles.ts';
 import { addPlay, setState } from './tracking.ts';
 
 const clientId = () => {
@@ -134,7 +134,7 @@ async function readHistory(progress: (m: string) => void, changed: () => boolean
   if (changed()) return undefined;
   const mapped = new Set(all<{ account_id: number }>('SELECT account_id FROM plex_accounts WHERE user_id IS NOT NULL').map((a) => a.account_id));
   const cursor = getRaw<number>('plexCursor') ?? 0;
-  if (!cursor) run('DELETE FROM plex_missed');
+  if (!cursor) run('DELETE FROM plex_missed WHERE dismissed = 0');
   const since = Math.max(from, cursor - 86400, 0);
   const cache: Cache = new Map();
   let newest = Math.max(cursor, since), start = 0, added = 0, seen = 0, unmatched = 0;
@@ -151,7 +151,7 @@ async function readHistory(progress: (m: string) => void, changed: () => boolean
       const hit = await resolvePlexItem(m, cache);
       if (changed()) return undefined;
       const missed = [m.accountID, m.type, (m.type === 'episode' ? m.grandparentTitle : undefined) ?? m.title ?? 'Unknown', m.parentIndex ?? null, m.index ?? null, m.viewedAt];
-      if (!hit) { unmatched++; run('INSERT INTO plex_missed VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', ...missed); continue; }
+      if (!hit) { unmatched++; run('INSERT INTO plex_missed (account_id, type, title, season, number, viewed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', ...missed); continue; }
       run('DELETE FROM plex_missed WHERE account_id = ? AND type = ? AND title = ? AND season IS ? AND number IS ? AND viewed_at = ?', ...missed);
       if (addPlay({ userId, titleId: hit.title.id, episodeId: hit.episodeId, at: new Date(m.viewedAt * 1000).toISOString(), source: 'plex' })) added++;
     }
@@ -163,13 +163,34 @@ async function readHistory(progress: (m: string) => void, changed: () => boolean
   return { read: seen, added, unmatched };
 }
 
-/** Plays that could not be identified, one row for each film or show. */
-export const missedPlays = () => ({
-  total: get<{ n: number }>('SELECT count(*) n FROM plex_missed')!.n,
-  items: all<{ type: string; title: string; plays: number; season: number | null; number: number | null; lastAt: number; accounts: string }>(
-    `SELECT m.type, m.title, count(*) plays, m.season, m.number, max(m.viewed_at) lastAt, group_concat(DISTINCT a.name) accounts
-     FROM plex_missed m LEFT JOIN plex_accounts a ON a.account_id = m.account_id GROUP BY m.type, m.title ORDER BY lastAt DESC LIMIT 200`),
-});
+interface Missed { type: string; title: string; season: number | null; number: number | null; viewed_at: number; name: string | null; user_id: number | null }
+/**
+ * Plays that could not be identified, one row for each film or show. Left out is what was dismissed, and what the same person
+ * marked by hand under the same name after that play. Other viewings do not count: they may be of a film that shares the name.
+ */
+export function missedPlays() {
+  const byHand = new Map<string, { season: number | null; number: number | null; at: number }[]>();
+  const marked = (m: Missed) => {
+    if (!m.user_id) return false;
+    const kind = m.type === 'movie' ? 'movie' : 'show', name = norm(m.title), key = `${m.user_id} ${kind} ${name}`;
+    let plays = byHand.get(key);
+    if (!plays) byHand.set(key, plays = all<{ season: number | null; number: number | null; created_at: string }>(
+      `SELECT e.season, e.number, p.created_at FROM titles t JOIN plays p ON p.title_id = t.id AND p.user_id = ? LEFT JOIN episodes e ON e.id = p.episode_id
+       WHERE t.kind = ? AND (t.norm = ? OR t.norm_original = ?) AND p.source = 'manual'`, m.user_id, kind, name, name).map((p) => ({ season: p.season, number: p.number, at: Date.parse(p.created_at) / 1000 })));
+    return plays.some((p) => p.at >= m.viewed_at && (kind === 'movie' || (p.season === m.season && p.number === m.number)));
+  };
+  const open = all<Missed>('SELECT m.*, a.name, a.user_id FROM plex_missed m LEFT JOIN plex_accounts a ON a.account_id = m.account_id WHERE m.dismissed = 0 ORDER BY m.viewed_at DESC').filter((m) => !marked(m));
+  const items = new Map<string, { type: string; title: string; plays: number; season: number | null; number: number | null; lastAt: number; accounts: Set<string> }>();
+  for (const m of open) {
+    const key = `${m.type} ${m.title}`, x = items.get(key) ?? { type: m.type, title: m.title, plays: 0, season: m.season, number: m.number, lastAt: m.viewed_at, accounts: new Set<string>() };
+    x.plays++;
+    if (m.name) x.accounts.add(m.name);
+    items.set(key, x);
+  }
+  return { total: open.length, items: [...items.values()].slice(0, 200).map((x) => ({ ...x, accounts: [...x.accounts].join(', ') })) };
+}
+/** Only for the plays there are now, so a new one with the same name still shows up. */
+export const dismissMissed = (type: string, title: string, on: boolean) => run('UPDATE plex_missed SET dismissed = ? WHERE type = ? AND title = ?', +on, type, title);
 
 // Libraries that still use Plex's older agents name the ID inside `guid`, such as com.plexapp.agents.thetvdb://81189?lang=en
 const oldGuid = (guid = ''): Ids => {

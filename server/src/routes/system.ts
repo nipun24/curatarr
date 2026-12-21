@@ -14,7 +14,7 @@ import { pollDevice, startDevice } from '../importers/trakt.ts';
 import { enqueue, isScheduled, publicJob, schedules, type Job } from '../jobs.ts';
 import { errText } from '../log.ts';
 import { discover } from '../oidc.ts';
-import { checkPin, missedPlays, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
+import { checkPin, dismissMissed, missedPlays, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
 import { applyRestore, cancelRestore, checkBackup } from '../restore.ts';
 import { getSettings, saveSettings } from '../settings.ts';
 import { testTmdb, testTvdb } from '../sources.ts';
@@ -199,6 +199,11 @@ export default async function (app: FastifyInstance) {
     }
     // Read it again, so people mapped just now get their past plays too.
     rereadPlex();
+    return { ok: true };
+  });
+  app.put('/plex/missed', admin, async (req) => {
+    const b = parse(z.object({ type: z.enum(['movie', 'episode']), title: z.string().max(1000), dismissed: z.boolean() }), req.body);
+    dismissMissed(b.type, b.title, b.dismissed);
     return { ok: true };
   });
   app.post('/plex/read', admin, async (req) => {

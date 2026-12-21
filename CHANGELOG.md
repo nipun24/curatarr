@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Home suggests shows and movies from what you watch, with the reason for each. No ratings needed. “Not interested” takes one away, and Settings turns them all off.
+- Plex plays that were not recognised leave the list once you mark them watched yourself, and can be dismissed.
 - Shows left halfway move to “Pick up again”, and “Seen any of these?” follows your taste.
 
 ## 1.2.0

@@ -256,6 +256,40 @@ test('Plex can start from now, and read the rest later', async () => {
   expect((await t.client().post('plex/read', {})).status).toBe(401);
 });
 
+test('unrecognised plays leave the list once marked by hand, or when dismissed', async () => {
+  const missed = async () => { const m = (await c.get('plex')).json.missed; return [m.total, ...m.items.map((x: any) => `${x.title} ${x.plays}`)]; };
+  const old = Math.floor(Date.now() / 1000) - 5 * 86400, add = (type: string, title: string, season: number | null, number: number | null, at = old) => t.run('INSERT INTO plex_missed (account_id, type, title, season, number, viewed_at) VALUES (1, ?, ?, ?, ?, ?)', type, title, season, number, at);
+  const dune = id('tt1160419'), bad = id('tt0903747'), ep = (n: number) => t.get<any>('SELECT id FROM episodes WHERE title_id = ? AND season = 1 AND number = ?', bad, n).id;
+  const alice = t.get<any>("SELECT id FROM users WHERE username = 'alice'").id;
+  const before = t.all<any>('SELECT * FROM plays ORDER BY id'), clear = () => t.run('DELETE FROM plays WHERE user_id = ? AND title_id IN (?, ?)', alice, dune, bad);
+  clear();
+  add('movie', 'DUNE', null, null); add('episode', 'Breaking Bad', 1, 1); add('episode', 'Breaking Bad', 1, 2, old + 60);
+  expect(await missed()).toEqual([4, 'Breaking Bad 2', 'DUNE 1', 'Deleted Home Video 1']);
+  // A viewing from an import may be of another film with the same name.
+  t.run("INSERT INTO plays (user_id, title_id, watched_at, source, created_at) VALUES (?, ?, '2022-01-01T00:00:00.000Z', 'imdb', ?)", alice, dune, t.now());
+  // So may one that was marked before the play happened.
+  t.run("INSERT INTO plays (user_id, title_id, watched_at, source, created_at) VALUES (?, ?, '2022-01-02T00:00:00.000Z', 'manual', '2022-01-02T00:00:00.000Z')", alice, dune);
+  expect((await missed())[0]).toBe(4);
+  const { playId } = (await c.post(`titles/${dune}/track`)).json;
+  await c.post('episodes/watch', { ids: [ep(1)] });
+  expect(await missed()).toEqual([2, 'Breaking Bad 1', 'Deleted Home Video 1']);
+  await c.del(`plays/${playId}`); // taken back, so it is missing again
+  expect(await missed()).toEqual([3, 'Breaking Bad 1', 'DUNE 1', 'Deleted Home Video 1']);
+
+  const dismiss = (title: string, dismissed: boolean) => c.put('plex/missed', { type: 'movie', title, dismissed });
+  await dismiss('Deleted Home Video', true);
+  expect(await missed()).toEqual([2, 'Breaking Bad 1', 'DUNE 1']);
+  await c.post('plex/read', {}); // starts over, and finds the home video again
+  await t.idle();
+  expect(await missed()).toEqual([0]);
+  await dismiss('Deleted Home Video', false);
+  expect(await missed()).toEqual([1, 'Deleted Home Video 1']);
+  // Leaves the history as it was.
+  clear(); t.run('DELETE FROM removed_plays WHERE user_id = ? AND title_id = ?', alice, dune);
+  for (const p of before.filter((x) => x.user_id === alice && [dune, bad].includes(x.title_id))) t.run(`INSERT INTO plays (${Object.keys(p)}) VALUES (${Object.keys(p).map(() => '?')})`, ...Object.values(p));
+  expect((await t.client().put('plex/missed', { type: 'movie', title: 'x', dismissed: true })).status).toBe(401);
+});
+
 test('titles on the Plex server link to it, for people who use it', async () => {
   const link = async (imdb: string, as = c) => (await as.get(`titles/${id(imdb)}`)).json.plex;
   const read = async () => { await c.post('jobs/plex.library/run'); await t.idle(); };
