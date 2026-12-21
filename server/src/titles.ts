@@ -113,7 +113,7 @@ export function ensureEpisode(titleId: number, season: number, number: number): 
 /** SQL condition: the title is referenced by user data and must be kept. */
 export const TRACKED = `(EXISTS (SELECT 1 FROM plays x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM user_titles x WHERE x.title_id = t.id)
   OR EXISTS (SELECT 1 FROM list_items x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM arr_library x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM arr_pushes x WHERE x.title_id = t.id)
-  OR EXISTS (SELECT 1 FROM removed_plays x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM import_changes x WHERE x.title_id = t.id))`;
+  OR EXISTS (SELECT 1 FROM removed_plays x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM import_changes x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM rejected_titles x WHERE x.title_id = t.id))`;
 
 /** Moves everything that points at `from` onto `to`, then deletes `from`. */
 export function mergeTitle(d: Db, from: number, to: number) {
@@ -130,7 +130,7 @@ export function mergeTitle(d: Db, from: number, to: number) {
       ON CONFLICT DO UPDATE SET watchlisted_at = coalesce(watchlisted_at, excluded.watchlisted_at), followed_at = coalesce(followed_at, excluded.followed_at),
       dropped_at = coalesce(dropped_at, excluded.dropped_at), rating = coalesce(rating, excluded.rating), rated_at = coalesce(rated_at, excluded.rated_at)`).run(to, from);
     d.prepare('DELETE FROM user_titles WHERE title_id = ?').run(from);
-    for (const t of ['list_items', 'arr_library', 'arr_pushes', 'plex_library']) {
+    for (const t of ['list_items', 'arr_library', 'arr_pushes', 'plex_library', 'rejected_titles']) {
       d.prepare(`UPDATE OR IGNORE ${t} SET title_id = ? WHERE title_id = ?`).run(to, from);
       d.prepare(`DELETE FROM ${t} WHERE title_id = ?`).run(from);
     }

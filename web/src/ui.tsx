@@ -91,7 +91,14 @@ export function Poster({ id, title, year, tiny }: { id: number; title: string; y
     {state !== 'none' && <img src={`/api/v1/titles/${id}/poster`} alt="" loading="lazy" style={{ opacity: state === 'ok' ? 1 : 0 }} onLoad={() => set('ok')} onError={() => set('none')} />}
   </span>;
 }
-export function Card({ t, extra, why, big }: { t: Title; extra?: ReactNode; why?: (t: Title) => void; big?: boolean }) {
+/** Takes a suggestion away for good, or until Undo. */
+export function useReject(t: { id: number; title: string }) {
+  const undo = useAct(() => put(`titles/${t.id}/rejected`, { rejected: false }));
+  return useAct(() => put(`titles/${t.id}/rejected`, { rejected: true }), () => say(`${t.title} will not be suggested again`, () => undo.mutate()));
+}
+/** `offer` is for suggestions: the reason, a plain watchlist button, and a way to turn it down. */
+export function Card({ t, extra, why, big, offer }: { t: Title; extra?: ReactNode; why?: (t: Title) => void; big?: boolean; offer?: string }) {
+  const no = useReject(t);
   const seen = useTrack(t);
   const act = useAct(() => put(`titles/${t.id}/state`, { watchlist: !t.watchlist }), t.watchlist ? 'Taken off your watchlist' : 'On your watchlist');
   return <div className="card">
@@ -100,10 +107,13 @@ export function Card({ t, extra, why, big }: { t: Title; extra?: ReactNode; why?
         <span className="flags">{t.watched && <span className="flag" title="Watched"><Check size={15} strokeWidth={3} /></span>}{t.library && <span className="flag lib" title={t.library === 'available' ? 'In your library' : 'Monitored, not downloaded yet'} style={{ opacity: t.library === 'available' ? 1 : .6 }}><HardDrive size={14} /></span>}</span></span>
       <div className="name">{t.title}</div>
       <div className="meta num"><span>{t.year ?? 'No date'}</span>{t.rating && <span title={`${num(t.votes)} votes`}>{t.rating.toFixed(1)} <span className="small">({compact(t.votes)})</span></span>}</div>
+      {offer && <div className="because">{offer}</div>}
     </Link>
     {why && <button type="button" className="ask" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
-    {extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
-    {t.kind === 'movie' && (big ? <button type="button" className="btn seen" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={16} />Track</button>
+    {offer ? <><button type="button" className="quick" title="Not interested" aria-label={`Not interested in ${t.title}`} disabled={no.isPending} onClick={() => no.mutate()}><X size={17} /></button>
+      <button type="button" className="btn seen" aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={16} fill={t.watchlist ? 'currentColor' : 'none'} />{t.watchlist ? 'Saved' : 'Watchlist'}</button></>
+      : extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
+    {t.kind === 'movie' && (big && !offer ? <button type="button" className="btn seen" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={16} />Track</button>
       : !extra && !t.watched && <button type="button" className="quick second" title="Mark watched" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={18} /></button>)}
   </div>;
 }

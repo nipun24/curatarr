@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Home suggests shows and movies from what you watch, with the reason for each. No ratings needed. “Not interested” takes one away, and Settings turns them all off.
+- Shows left halfway move to “Pick up again”, and “Seen any of these?” follows your taste.
+
 ## 1.2.0
 
 - Track anything in seconds: a Track button on every page (or press `/`), and a search on Home. One tap records it. The date and a rating are optional.

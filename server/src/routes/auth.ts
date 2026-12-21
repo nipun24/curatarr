@@ -6,6 +6,7 @@ import { hashPassword, randomToken, sha256, verifyPassword } from '../crypto.ts'
 import { all, get, run } from '../db.ts';
 import { beginLogin, finishLogin, localLoginAllowed, oidcEnabled } from '../oidc.ts';
 import { getSettings } from '../settings.ts';
+import { setSuggestions, suggestionState } from '../suggest.ts';
 import { idOf, parse } from './util.ts';
 
 const Username = z.string().trim().min(2, 'Use at least 2 characters').max(40).regex(/^[\p{L}\p{N}._-]+$/u, 'Use letters, numbers, dots, dashes or underscores');
@@ -36,13 +37,15 @@ export default async function (app: FastifyInstance) {
   app.get('/auth/oidc/callback', (req, reply) => finishLogin(req, reply));
 
   app.get('/me', { preHandler: requireUser }, async (req) => ({
-    ...publicUser(req.user!), identities: all('SELECT issuer, created_at createdAt FROM identities WHERE user_id = ?', req.user!.id),
+    ...publicUser(req.user!), identities: all('SELECT issuer, created_at createdAt FROM identities WHERE user_id = ?', req.user!.id), ...suggestionState(req.user!.id),
   }));
   app.patch('/me', { preHandler: requireUser }, async (req) => {
-    const b = parse(z.object({ displayName: z.string().trim().min(1).max(60) }), req.body);
-    run('UPDATE users SET display_name = ? WHERE id = ?', b.displayName, req.user!.id);
+    const b = parse(z.object({ displayName: z.string().trim().min(1).max(60), suggestions: z.boolean() }).partial(), req.body);
+    if (b.displayName !== undefined) run('UPDATE users SET display_name = ? WHERE id = ?', b.displayName, req.user!.id);
+    if (b.suggestions !== undefined) setSuggestions(req.user!.id, b.suggestions);
     return { ok: true };
   });
+  app.delete('/me/rejected', { preHandler: requireUser }, async (req) => { run('DELETE FROM rejected_titles WHERE user_id = ?', req.user!.id); return { ok: true }; });
   app.post('/me/password', { preHandler: requireUser, ...slow }, async (req) => {
     const b = parse(z.object({ current: z.string().max(200).default(''), password: Password }), req.body);
     const u = req.user!;

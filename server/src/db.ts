@@ -193,6 +193,22 @@ export const migrations: string[] = [
   ) WITHOUT ROWID;
   CREATE INDEX streaming_titles_title ON streaming_titles(title_id);
   `,
+  `
+  -- Suggestions. What somebody turned down is theirs and is backed up. The rest is made again when needed.
+  ALTER TABLE users ADD COLUMN suggestions INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE rejected_titles (
+    user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles, rejected_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX rejected_titles_title ON rejected_titles(title_id);
+  CREATE TABLE similar_titles (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, data TEXT NOT NULL, fetched_at TEXT NOT NULL);
+  CREATE TABLE suggestions (
+    user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, shelf TEXT NOT NULL, title_id INTEGER NOT NULL REFERENCES titles ON DELETE CASCADE,
+    position INTEGER NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (user_id, shelf, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX suggestions_title ON suggestions(title_id);
+  CREATE TABLE suggestion_runs (user_id INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE, made_at TEXT NOT NULL);
+  `,
 ];
 
 export function openDb(file: string): Db {

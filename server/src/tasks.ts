@@ -8,6 +8,7 @@ import { refreshTracked } from './metadata.ts';
 import { syncPlex, syncPlexLibrary } from './plex.ts';
 import { getSettings } from './settings.ts';
 import { hasTmdb, matchTitles } from './sources.ts';
+import { suggestAll } from './suggest.ts';
 
 export function registerJobs() {
   defineJob('catalog.refresh', { label: 'Update the catalogue', everyMinutes: 24 * 60, handler: async (_p, c) => { const r = await runRefresh(c.progress); enqueue('lists.refresh'); return r; } });
@@ -21,6 +22,7 @@ export function registerJobs() {
     return r;
   } });
   defineJob('shows.refresh', { label: 'Update episodes', everyMinutes: 6 * 60, handler: (_p, c) => refreshTracked(c.progress) });
+  defineJob('suggestions', { label: 'Choose suggestions', everyMinutes: 24 * 60, enabled: catalogReady, handler: (_p, c) => suggestAll(c) });
   defineJob('backup', { label: 'Back up', everyMinutes: 24 * 60, handler: async () => { tidyImports(); return createBackup(); } });
 
   defineJob('import.read', { label: 'Read an import', handler: readJob });
