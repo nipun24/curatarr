@@ -265,9 +265,9 @@ test('titles on the Plex server link to it, for people who use it', async () => 
   expect(await link('tt0211915')).toBeNull(); // same name as a film, but no ID, so it could be anything
   // Plex knows this server's copy best. Radarr fills in the rest, and films that are not in Plex.
   const scores = async (imdb: string) => (await c.get(`titles/${id(imdb)}/details`)).json.scores;
-  expect(await scores('tt1160419')).toEqual({ tomatoes: 84, tomatoesAudience: 90, metacritic: 74 });
-  expect(await scores('tt0087182')).toEqual({ tomatoes: 83, tomatoesAudience: null, metacritic: 74 });
-  expect(await scores('tt0903747')).toEqual({ tomatoes: null, tomatoesAudience: null, metacritic: null });
+  expect(await scores('tt1160419')).toEqual({ tomatoes: 84, metacritic: 74 });
+  expect(await scores('tt0087182')).toEqual({ tomatoes: 83, metacritic: 74 });
+  expect(await scores('tt0903747')).toEqual({ tomatoes: null, metacritic: null });
   const d = t.client();
   await d.post('auth/login', { username: 'dave', password: 'dave password' });
   expect(await link('tt1160419', d)).toBeNull();

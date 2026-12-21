@@ -20,7 +20,7 @@ function Detail({ t, user }: { t: any; user: User }) {
   const features = useQuery({ queryKey: ['features'], queryFn: () => api('features') });
   const send = useAct((i: any) => post(`titles/${t.id}/send`, { instanceId: i.id }), (_r, i) => say(`Added to ${i.name}`));
   const clear = useAct(() => del(`titles/${t.id}/plays`), 'History cleared');
-  const x = useQuery({ queryKey: ['details', t.id], queryFn: () => api(`titles/${t.id}/details`), staleTime: 6e5 }).data;
+  const x = useQuery({ queryKey: ['details', t.id], queryFn: () => api(`titles/${t.id}/details`), staleTime: (q) => (q.state.data?.problem ? 0 : 6e5), refetchInterval: (q) => (q.state.data?.problem && q.state.dataUpdateCount < 5 ? 2e4 : false) }).data;
   const s = t.state, eps: Episode[] = t.episodes;
   const targets = (features.data?.instances ?? []).filter((i: any) => (i.type === 'radarr') === (t.kind === 'movie') && !t.library.some((l: any) => l.id === i.id));
   const years = t.kind === 'show' && t.year ? `${t.year}–${t.endYear ?? (t.status === 'ended' ? '' : 'now')}` : t.year;
@@ -46,6 +46,7 @@ function Detail({ t, user }: { t: any; user: User }) {
       {x?.tagline && <p className="tagline">{x.tagline}</p>}
       {t.overview ? <p className="overview">{t.overview}</p> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
       <div className="facts small">{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.map((l: any) => <Link key={l.id} to={`/lists/${l.id}`}>{l.name}</Link>)}{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb</a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB</a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB</a>}</div>
+      {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
       {x && <About x={x} show={t.kind === 'show'} />}
       {t.kind === 'show' && <section style={{ marginTop: 26 }}>
         <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
@@ -63,20 +64,13 @@ function ageRating(c: Record<string, string>) {
   const at = [new Intl.Locale(navigator.language).region, 'US', 'GB'].find((r) => r && c[r]);
   return at && `${c[at]} (${countryName(at)})`;
 }
-/** TMDB asks for its logo. Rotten Tomatoes wants an application before its logo is used, so its name is written out. */
-const LOGOS: Record<string, string> = { IMDb: '/imdb.svg', TMDB: '/tmdb.svg' };
 function Ratings({ t, x }: { t: any; x: any }) {
   const s = x?.scores ?? {};
   const rows = ([
-    [t.rating?.toFixed(1), '/10', 'IMDb', `${num(t.votes)} votes`, t.imdbId && `https://www.imdb.com/title/${t.imdbId}/`],
-    [s.tomatoes, '%', 'Rotten Tomatoes', 'Critics'], [s.tomatoesAudience, '%', 'Rotten Tomatoes', 'Audience'], [s.metacritic, '/100', 'Metacritic', 'Critics'],
-    [x?.tmdbRating?.toFixed(1), '/10', 'TMDB', x && `${num(x.tmdbVotes ?? 0)} votes`, t.tmdbId && `https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`],
-  ] as [string | number | null, string, string, string, string?][]).filter(([v]) => v);
-  if (!rows.length) return null;
-  return <ul className="ratings num" aria-label="Ratings">{rows.map(([v, of, name, sub, url]) => {
-    const body = <><span className="score">{v}<small>{of}</small></span>{LOGOS[name] ? <img src={LOGOS[name]} alt={name} /> : <b>{name}</b>}<span className="small soft">{sub}</span></>;
-    return <li key={name + sub}>{url ? <a href={url} target="_blank" rel="noreferrer">{body}</a> : <div>{body}</div>}</li>;
-  })}</ul>;
+    ['IMDb', '/imdb.svg', t.rating?.toFixed(1), `${num(t.votes)} votes`], ['Rotten Tomatoes', '/rottentomatoes.svg', s.tomatoes && `${s.tomatoes}%`, 'critics'],
+    ['Metacritic', '/metacritic.svg', s.metacritic, 'critics'], ['TMDB', '/tmdb.svg', x?.tmdbRating && `${Math.round(x.tmdbRating * 10)}%`, x && `${num(x.tmdbVotes ?? 0)} votes`],
+  ] as [string, string, string | number | null, string][]).filter(([, , v]) => v);
+  return rows.length > 0 && <ul className="ratings num" aria-label="Ratings">{rows.map(([name, logo, v, from]) => <li key={name} title={`${name}, ${from}`}><img src={logo} alt={name} />{v}</li>)}</ul>;
 }
 function About({ x, show }: { x: any; show: boolean }) {
   const facts = ([

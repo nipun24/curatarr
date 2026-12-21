@@ -49,7 +49,7 @@ const row = (imdb: string) => t.get<any>('SELECT * FROM titles WHERE imdb_id = ?
 const match = async () => { const { enqueue } = await import('../src/jobs.ts'); const j = enqueue('titles.match'); await t.idle(); return t.job(j.id); };
 
 test('details need no key, and say nothing without one', async () => {
-  expect((await c.get(`titles/${row('tt1160419').id}/details`)).json).toEqual({ scores: { tomatoes: null, tomatoesAudience: null, metacritic: null } });
+  expect((await c.get(`titles/${row('tt1160419').id}/details`)).json).toEqual({ problem: null, scores: { tomatoes: null, metacritic: null } });
 });
 
 test('a wrong key is refused before it is saved', async () => {
@@ -187,4 +187,22 @@ test('cast, crew and other details come from TMDB and outlive it', async () => {
   down = false;
   expect((await c.get('cast/..%2F..%2Fsecret.key')).status).toBe(400);
   expect((await t.client().get(`titles/${row('tt1160419').id}/details`)).status).toBe(401);
+});
+
+test('details that could not be fetched say why, and come back by themselves', async () => {
+  const wall = row('tt0211915'), get = async () => (await c.get(`titles/${wall.id}/details`)).json;
+  const later = () => t.run("UPDATE title_details SET fetched_at = strftime('%Y-%m-%dT%H:%M:%fZ', fetched_at, '-16 seconds')");
+  t.run('DELETE FROM title_details');
+  broken = '/movie/194';
+  expect(await get()).toMatchObject({ problem: expect.stringMatching(/answered 500/) });
+  broken = '';
+  later();
+  expect(await get()).toMatchObject({ problem: null, tmdbVotes: 0, cast: [] });
+
+  // TMDB knew nothing, and then the title gets its ID from somewhere else.
+  t.run('DELETE FROM title_details');
+  t.run('UPDATE titles SET tmdb_id = NULL WHERE id = ?', wall.id);
+  expect(await get()).toEqual({ problem: null, scores: { tomatoes: null, metacritic: null } });
+  t.run('UPDATE titles SET tmdb_id = 194 WHERE id = ?', wall.id);
+  expect((await get()).cast).toEqual([]);
 });

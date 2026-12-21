@@ -190,4 +190,4 @@ npm run dev:web
 
 [Apache 2.0](LICENSE)
 
-The IMDb and TMDB names and logos are trademarks of their owners, are not covered by this license, and do not imply endorsement.
+The IMDb, Rotten Tomatoes, Metacritic and TMDB names and logos are trademarks of their owners, are not covered by this license, and do not imply endorsement.

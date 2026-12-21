@@ -1,12 +1,12 @@
 import { instances, lookup } from './arr.ts';
-import { get, now, run } from './db.ts';
+import { get, run } from './db.ts';
 import { errText, log } from './log.ts';
 import { plex, plexKey } from './plex.ts';
 import { describe, hasTmdb, tmdb } from './sources.ts';
 import type { Title } from './titles.ts';
 
-/** Percentages, except TMDB's score, which is out of ten. */
-export interface Scores { tomatoes?: number; tomatoesAudience?: number; metacritic?: number }
+/** Out of a hundred. TMDB's own score is out of ten. */
+export interface Scores { tomatoes?: number; metacritic?: number }
 interface About {
   tagline: string | null; released: string | null; tmdbRating: number | null; tmdbVotes: number;
   directors: string[]; creators: string[]; writers: string[]; companies: string[]; trailer: string | null;
@@ -14,9 +14,10 @@ interface About {
   certificates: Record<string, string>;
   cast: { name: string; role: string | null; photo: string | null }[];
 }
-interface Details { about?: About; radarr?: Scores; plex?: Scores }
+/** `problem`: why TMDB could not be read last time. */
+interface Details { about?: About; radarr?: Scores; plex?: Scores; problem?: string }
 
-const DAY = 86400_000, KEEP = 7 * DAY;
+const DAY = 86400_000, KEEP = 7 * DAY, RETRY = 15_000;
 const names = (xs: any[] | undefined, n = 3): string[] => [...new Set((xs ?? []).map((x) => x.name as string).filter(Boolean))].slice(0, n);
 export const PHOTO = /^[\w-]{5,80}\.(jpg|png)$/;
 
@@ -59,9 +60,8 @@ async function fromRadarr(t: Title): Promise<Scores | undefined> {
 
 /** Plex gives scores out of ten, and names the service in the picture that goes with them. */
 export function plexScores(m: any): Scores {
-  const list: { image?: string; value?: number; type?: string }[] = [...(m?.Rating ?? []), { image: m?.ratingImage, value: m?.rating, type: 'critic' }, { image: m?.audienceRatingImage, value: m?.audienceRating, type: 'audience' }];
-  const of = (type: string) => percent(Number(list.find((x) => x.type === type && x.image?.startsWith('rottentomatoes:') && x.value)?.value) * 10);
-  return { tomatoes: of('critic'), tomatoesAudience: of('audience') };
+  const list: { image?: string; value?: number; type?: string }[] = [...(m?.Rating ?? []), { image: m?.ratingImage, value: m?.rating, type: 'critic' }];
+  return { tomatoes: percent(Number(list.find((x) => x.type === 'critic' && x.image?.startsWith('rottentomatoes:') && x.value)?.value) * 10) };
 }
 
 const inflight = new Map<number, Promise<void>>();
@@ -73,21 +73,31 @@ export async function details(t: Title) {
   if (hasTmdb()) parts.push(['about', () => fromTmdb(t)]);
   if (t.kind === 'movie' && instances('movie').length) parts.push(['radarr', () => fromRadarr(t)]);
   if (key) parts.push(['plex', async () => plexScores((await plex<{ Metadata?: any[] }>(`/library/metadata/${encodeURIComponent(key)}`, undefined, 6000)).Metadata?.[0])]);
-  const sources = parts.map(([n]) => n).join(',');
+  const current = () => get<Title>('SELECT * FROM titles WHERE id = ?', t.id) ?? t;
+  // With the TMDB ID in it, details are fetched again as soon as a title gets an ID or a different one.
+  const sources = () => `${parts.map(([n]) => n).join(',')}:${current().tmdb_id ?? ''}`;
   const read = () => get<{ data: string; sources: string; fetched_at: string }>('SELECT * FROM title_details WHERE title_id = ?', t.id);
   const have = read();
-  if (parts.length && (!have || have.sources !== sources || Date.now() - Date.parse(have.fetched_at) > KEEP)) {
+  if (parts.length && (!have || have.sources !== sources() || Date.now() - Date.parse(have.fetched_at) > KEEP)) {
     let work = inflight.get(t.id);
     if (!work) {
       work = (async () => {
         const d: Details = have ? JSON.parse(have.data) : {};
+        delete d.problem;
         let failed = false;
-        await Promise.all(parts.map(async ([name, fetch]) => {
-          try { d[name] = await fetch(); } catch (e) { failed = true; log.debug('No details', { title: t.title, source: name, error: errText(e) }); }
-        }));
-        // After a failure, what was there stays, and the next visit after an hour tries again.
-        const at = failed ? new Date(Date.now() - KEEP + 3600_000).toISOString() : now();
-        run('INSERT INTO title_details SELECT id, ?, ?, ? FROM titles WHERE id = ? ON CONFLICT DO UPDATE SET data = excluded.data, sources = excluded.sources, fetched_at = excluded.fetched_at', JSON.stringify(d), sources, at, t.id);
+        const load = async ([name, fetch]: (typeof parts)[number]) => {
+          try { d[name] = await fetch(); } catch (e) {
+            failed = true;
+            if (name === 'about') d.problem = errText(e);
+            log.warn('Could not fetch details', { title: t.title, source: name === 'about' ? 'tmdb' : name, error: errText(e) });
+          }
+        };
+        await Promise.all(parts.map(load));
+        // Radarr may have supplied the ID that TMDB could not find by itself.
+        if (hasTmdb() && !d.about && !d.problem && current().tmdb_id) await load(['about', () => fromTmdb(current())]);
+        // After a failure, what was there stays and the next request tries again. An empty answer is worth another look tomorrow.
+        const age = failed ? KEEP - RETRY : hasTmdb() && !d.about ? KEEP - DAY : 0;
+        run('INSERT INTO title_details SELECT id, ?, ?, ? FROM titles WHERE id = ? ON CONFLICT DO UPDATE SET data = excluded.data, sources = excluded.sources, fetched_at = excluded.fetched_at', JSON.stringify(d), sources(), new Date(Date.now() - age).toISOString(), t.id);
         run('DELETE FROM title_details WHERE fetched_at < ?', new Date(Date.now() - 150 * DAY).toISOString()); // TMDB's terms allow copies for six months
       })().finally(() => inflight.delete(t.id));
       inflight.set(t.id, work);
@@ -96,5 +106,5 @@ export async function details(t: Title) {
   }
   const d: Details = JSON.parse(read()?.data ?? '{}');
   const pick = (k: keyof Scores) => d.plex?.[k] ?? d.radarr?.[k] ?? null;
-  return { ...d.about, scores: { tomatoes: pick('tomatoes'), tomatoesAudience: pick('tomatoesAudience'), metacritic: pick('metacritic') } };
+  return { ...d.about, problem: (hasTmdb() && !d.about && d.problem) || null, scores: { tomatoes: pick('tomatoes'), metacritic: pick('metacritic') } };
 }
