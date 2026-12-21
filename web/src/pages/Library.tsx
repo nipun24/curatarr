@@ -1,9 +1,8 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
-import { useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { api, code, fmtDate, num, type Title } from '../api.ts';
-import { Empty, Grid, Head, Load, Seg, useAct } from '../ui.tsx';
+import { Empty, Grid, Head, Load, Seg, useAct, useKept } from '../ui.tsx';
 import { removePlay } from './Home.tsx';
 
 type Show = Title & { aired: number; watchedCount: number; state: 'watching' | 'caught-up' | 'finished' | 'dropped' };
@@ -17,8 +16,8 @@ export function LibraryPage() {
 }
 function Shows() {
   const q = useQuery({ queryKey: ['shows'], queryFn: () => api<Show[]>('library/shows') });
-  const [f, setF] = useState<Show['state'] | 'all'>('all');
-  const [n, setN] = useState(90);
+  const [f, setF] = useKept<Show['state'] | 'all'>('library.progress', 'all');
+  const [n, setN] = useKept('library.shown', 90);
   return <Load q={q}>{(d) => {
     if (!d.length) return <Start text="Shows appear once you watch an episode or follow them." />;
     const count = (s: string) => d.filter((x) => x.state === s).length;

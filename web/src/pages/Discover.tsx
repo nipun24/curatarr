@@ -4,13 +4,13 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, emptyRules, post, type Kind, type Rules, type Title } from '../api.ts';
 import { forServer, merge, RuleEditor, switchKind } from '../RuleEditor.tsx';
-import { Empty, Grid, Head, Load, Seg, useDebounced } from '../ui.tsx';
+import { Empty, Grid, Head, Load, Seg, useDebounced, useKept } from '../ui.tsx';
 
 export function Discover() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
-  const [open, setOpen] = useState(false);
-  const [rules, setRules] = useState<Rules>(() => ({ ...emptyRules('movie'), hideWatched: true, votesMin: 1000 }));
+  const [open, setOpen] = useKept('discover.open', false);
+  const [rules, setRules] = useKept<Rules>('discover.rules', { ...emptyRules('movie'), hideWatched: true, votesMin: 1000 });
   const nav = useNavigate();
   const term = useDebounced(q.trim(), 200), live = forServer(useDebounced(rules));
   const found = useQuery({ queryKey: ['search', term], queryFn: () => api<Title[]>(`search?${new URLSearchParams({ q: term })}`), enabled: term.length > 1, placeholderData: keepPreviousData });

@@ -3,9 +3,9 @@ import '@fontsource-variable/instrument-sans/index.css';
 import './style.css';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, Settings as Cog } from 'lucide-react';
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { api, client, post, type User } from './api.ts';
 import { Calendar, Home } from './pages/Home.tsx';
 import { Discover } from './pages/Discover.tsx';
@@ -22,11 +22,40 @@ import { Failed, sayError, Toasts } from './ui.tsx';
 export interface AuthState { user: User | null; needsSetup: boolean; oidc: { name: string } | null; localLogin: boolean }
 const NAV = [['/', House, 'Home'], ['/discover', Compass, 'Discover'], ['/library', Library, 'Library'], ['/lists', ListFilter, 'Lists']] as const;
 
+/** New pages start at the top. Going back returns to where the page was left, once its content is there again. */
+function useScrollMemory() {
+  const { key, pathname } = useLocation(), how = useNavigationType();
+  const spots = useRef(new Map<string, number>()), here = useRef({ key, pathname });
+  useEffect(() => {
+    history.scrollRestoration = 'manual';
+    const note = () => { spots.current.set(here.current.key, scrollY); };
+    // Browsers report scrolling a little late, so the spot is also noted at the moment of leaving.
+    const when = ['scroll', 'click', 'popstate'];
+    for (const e of when) addEventListener(e, note, { passive: true, capture: true });
+    return () => { for (const e of when) removeEventListener(e, note, { capture: true }); };
+  }, []);
+  useLayoutEffect(() => {
+    const moved = here.current.pathname !== pathname;
+    here.current = { key, pathname };
+    if (!moved) { if (!spots.current.has(key)) spots.current.set(key, scrollY); return; }
+    const goal = how === 'POP' ? spots.current.get(key) ?? 0 : 0;
+    scrollTo(0, goal);
+    if (!goal) return;
+    // The page may still be loading and too short. Stops as soon as the reader scrolls.
+    const until = Date.now() + 3000;
+    const stop = () => { clearInterval(timer); for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) removeEventListener(e, stop); };
+    const timer = setInterval(() => { if (Math.abs(scrollY - goal) > 2) scrollTo(0, goal); if (Math.abs(scrollY - goal) <= 2 || Date.now() > until) stop(); }, 50);
+    for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) addEventListener(e, stop, { passive: true });
+    return stop;
+  }, [key, pathname]);
+}
+
 function App() {
   const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<AuthState>('auth/state'), staleTime: 60_000 });
   const { pathname } = useLocation();
   const [tracking, setTracking] = useState(false);
-  useEffect(() => { window.scrollTo(0, 0); setTracking(false); }, [pathname]);
+  useScrollMemory();
+  useEffect(() => { setTracking(false); }, [pathname]);
   const signedIn = !!auth.data?.user;
   useEffect(() => {
     if (!signedIn) return;

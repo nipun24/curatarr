@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bookmark, Check, HardDrive, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties, useLayoutEffect } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigationType } from 'react-router';
 import { api, code, compact, del, num, post, put, refresh, type List, type Title } from './api.ts';
 
 // ---- Messages ----
@@ -62,6 +62,14 @@ export function Copy({ value, label }: { value: string; label: string }) {
   // navigator.clipboard is missing on plain http, which is how many home servers run.
   const copy = async () => { try { await navigator.clipboard.writeText(value); } catch { ref.current!.select(); document.execCommand('copy'); } say('Copied'); };
   return <div className="copy"><input ref={ref} readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} /><button type="button" className="btn" onClick={() => void copy()}>Copy</button></div>;
+}
+const left = new Map<string, unknown>();
+/** State that is still there when somebody comes back to a page with the Back button, but starts afresh from a link. */
+export function useKept<T>(name: string, start: T) {
+  const back = useNavigationType() === 'POP';
+  const [v, set] = useState<T>(() => (back && left.has(name) ? left.get(name) as T : start));
+  useEffect(() => { left.set(name, v); }, [name, v]);
+  return [v, set] as const;
 }
 export const useDebounced = <T,>(v: T, ms = 300) => { const [d, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]); return d; };
 export const useLists = () => useQuery({ queryKey: ['lists'], queryFn: () => api<List[]>('lists') });
