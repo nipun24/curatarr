@@ -75,7 +75,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag | What you get |
 | --- | --- |
 | `latest` | The newest build of the main branch |
-| `1.1.0`, `1.1` | A fixed release |
+| `1.2.0`, `1.2` | A fixed release |
 | `sha-…` | One exact build, to go back to |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.

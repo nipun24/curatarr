@@ -3,7 +3,7 @@ import { LogOut } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
-import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, useAct } from '../ui.tsx';
+import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, useAct, Version } from '../ui.tsx';
 
 const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['system', 'System']];
 export function Settings({ user, onLeave }: { user: User; onLeave: () => void }) {
@@ -12,7 +12,7 @@ export function Settings({ user, onLeave }: { user: User; onLeave: () => void })
   const at = admin ? tab : 'profile';
   return <><Head title="Settings"><Link className="btn quiet" to="/import">Import</Link><button className="btn quiet" onClick={onLeave}><LogOut size={16} />Sign out</button></Head>
     {admin && <div className="seg" style={{ marginBottom: 28 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/settings/${t}`} className={() => (t === at ? 'active' : '')}>{l}</NavLink>)}</div>}
-    <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'system' ? <System /> : <Profile />}</div></>;
+    <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'system' ? <System /> : <Profile />}</div><p className="small soft" style={{ marginTop: 28 }}>Curatarr <Version /></p></>;
 }
 const Form = ({ onSubmit, children, busy, label = 'Save' }: { onSubmit: () => void; children: ReactNode; busy?: boolean; label?: string }) => <form className="panel stack" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}<div><button className="btn main" disabled={busy}>{busy ? 'Working…' : label}</button></div></form>;
 const useForm = <T extends object>(init: T) => { const [f, set] = useState(init); return [f, (p: Partial<T>) => set((x) => ({ ...x, ...p }))] as const; };

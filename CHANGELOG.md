@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.2.0
 
 - Track anything in seconds: a Track button on every page (or press `/`), and a search on Home. One tap records it. The date and a rating are optional.
 - Search understands typos and loose spelling, and puts what people know first. With a TMDB key, popular new releases lead too.
@@ -8,6 +8,7 @@
 - Back returns to where you were on a page, with the same filters.
 - A simpler Home: what you watch now, movies you may have just seen, and little else.
 - Filter by streaming service and country, in Discover and in smart lists, with a TMDB key.
+- The version is shown under the menu and in Settings, with a link to what is new.
 - Show pages say whether a show has ended or is continuing, and set your lists apart from links to other sites.
 
 ## 1.1.0

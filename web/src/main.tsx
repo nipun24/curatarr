@@ -17,7 +17,7 @@ import { Settings } from './pages/Settings.tsx';
 import { Statistics } from './pages/Statistics.tsx';
 import { TitlePage } from './pages/Title.tsx';
 import { TrackDialog } from './Track.tsx';
-import { Failed, sayError, Toasts } from './ui.tsx';
+import { Failed, sayError, Toasts, Version } from './ui.tsx';
 
 export interface AuthState { user: User | null; needsSetup: boolean; oidc: { name: string } | null; localLogin: boolean }
 const NAV = [['/', House, 'Home'], ['/discover', Compass, 'Discover'], ['/library', Library, 'Library'], ['/lists', ListFilter, 'Lists']] as const;
@@ -81,6 +81,7 @@ function App() {
       <NavLink to="/import" className="item wide"><Download size={19} />Import</NavLink>
       <NavLink to="/settings" className="item end"><Cog size={19} />Settings</NavLink>
       <button className="item wide" onClick={() => void leave()}><LogOut size={19} />Sign out</button>
+      <Version className="wide" />
     </nav>
     <main>
       <Routes>

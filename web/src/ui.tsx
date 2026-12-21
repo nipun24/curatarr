@@ -139,3 +139,7 @@ export function Strip({ seasons }: { seasons: string[] }) {
       }))}
   </div>;
 }
+
+declare const __VERSION__: string;
+/** The version of the page itself, so an old copy in the browser shows as old. */
+export const Version = ({ className = '' }: { className?: string }) => <a className={`version ${className}`} href={`https://github.com/nipun24/curatarr/releases/tag/v${__VERSION__}`} target="_blank" rel="noreferrer" title="What is new in this version">v{__VERSION__}</a>;

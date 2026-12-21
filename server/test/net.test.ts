@@ -22,3 +22,12 @@ test('retries a rate limit, but never repeats a write', async () => {
   expect((await request(s.url, { method: 'POST', body: '{}' })).status).toBe(429);
   expect(n).toBe(1);
 });
+
+test('every place that holds the version agrees', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { config } = await import('../src/config.ts');
+  const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
+  expect(config.version).toBe(JSON.parse(read('package.json')).version);
+  expect(config.version).toBe(JSON.parse(read('package-lock.json')).version);
+  expect(read('CHANGELOG.md')).toContain(`\n## ${config.version}\n`);
+});
