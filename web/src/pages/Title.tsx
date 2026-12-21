@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, Check, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
+import { Ban, Bookmark, Check, Clapperboard, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
@@ -20,6 +20,7 @@ function Detail({ t, user }: { t: any; user: User }) {
   const features = useQuery({ queryKey: ['features'], queryFn: () => api('features') });
   const send = useAct((i: any) => post(`titles/${t.id}/send`, { instanceId: i.id }), (_r, i) => say(`Added to ${i.name}`));
   const clear = useAct(() => del(`titles/${t.id}/plays`), 'History cleared');
+  const x = useQuery({ queryKey: ['details', t.id], queryFn: () => api(`titles/${t.id}/details`), staleTime: 6e5 }).data;
   const s = t.state, eps: Episode[] = t.episodes;
   const targets = (features.data?.instances ?? []).filter((i: any) => (i.type === 'radarr') === (t.kind === 'movie') && !t.library.some((l: any) => l.id === i.id));
   const years = t.kind === 'show' && t.year ? `${t.year}–${t.endYear ?? (t.status === 'ended' ? '' : 'now')}` : t.year;
@@ -27,7 +28,8 @@ function Detail({ t, user }: { t: any; user: User }) {
     <Poster id={t.id} title={t.title} year={t.year} />
     <div>
       <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
-      <div className="facts num"><span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.rating && <span><b>{t.rating.toFixed(1)}</b> from {num(t.votes)} IMDb votes</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
+      <div className="facts num"><span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
+      <Ratings t={t} x={x} />
       <div className="row">
         {t.kind === 'movie' && <button className={`btn ${s.plays ? '' : 'main'}`} onClick={() => setDialog('when')}><Check size={17} />{s.plays ? `Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}` : 'Mark watched'}</button>}
         {t.kind === 'show' && <button className={`btn ${s.followed ? 'on' : ''}`} aria-pressed={s.followed} onClick={() => state.mutate({ followed: !s.followed })}><Tv size={17} />{s.followed ? 'Following' : 'Follow'}</button>}
@@ -35,13 +37,16 @@ function Detail({ t, user }: { t: any; user: User }) {
         <button className="btn" onClick={() => setDialog('list')}><ListPlus size={17} />Add to list</button>
         {t.kind === 'show' && <button className={`btn quiet ${s.dropped ? 'on' : ''}`} aria-pressed={s.dropped} onClick={() => state.mutate({ dropped: !s.dropped })}><Ban size={17} />{s.dropped ? 'Dropped' : 'Drop'}</button>}
         {t.plex && <a className="btn" href={t.plex} target="_blank" rel="noreferrer"><Play size={16} />Open in Plex</a>}
+        {x?.trailer && <a className="btn" href={`https://www.youtube.com/watch?v=${x.trailer}`} target="_blank" rel="noreferrer"><Clapperboard size={16} />Trailer</a>}
         {targets.map((i: any) => <button key={i.id} className="btn" disabled={send.isPending} onClick={() => send.mutate(i)}><Send size={16} />Send to {i.name}</button>)}
       </div>
     </div>
     <div className="below" style={{ gridColumn: 2 }}>
       <div className="row"><div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} className={s.rating >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={s.rating === n} onClick={() => state.mutate({ rating: s.rating === n ? null : n })}><i /></button>)}</div><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
+      {x?.tagline && <p className="tagline">{x.tagline}</p>}
       {t.overview ? <p className="overview">{t.overview}</p> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
       <div className="facts small">{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.map((l: any) => <Link key={l.id} to={`/lists/${l.id}`}>{l.name}</Link>)}{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb</a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB</a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB</a>}</div>
+      {x && <About x={x} show={t.kind === 'show'} />}
       {t.kind === 'show' && <section style={{ marginTop: 26 }}>
         <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
         {eps.length ? <Seasons eps={eps} /> : <Empty title="No episodes found" text="None of the episode sources know this show yet. Update to look again." />}
@@ -52,6 +57,40 @@ function Detail({ t, user }: { t: any; user: User }) {
     {dialog === 'list' && <AddToList t={t} onClose={() => setDialog(null)} />}
     {dialog === 'clear' && <Confirm title="Clear your history for this show?" text={`This removes all ${s.plays} episode viewings of ${t.title}. It cannot be undone.`} action="Clear history" onYes={() => clear.mutate()} onClose={() => setDialog(null)} />}
   </div>;
+}
+/** The age rating where the reader lives, if there is one, or else the American one. */
+function ageRating(c: Record<string, string>) {
+  const at = [new Intl.Locale(navigator.language).region, 'US', 'GB'].find((r) => r && c[r]);
+  return at && `${c[at]} (${countryName(at)})`;
+}
+/** TMDB asks for its logo. Rotten Tomatoes wants an application before its logo is used, so its name is written out. */
+const LOGOS: Record<string, string> = { IMDb: '/imdb.svg', TMDB: '/tmdb.svg' };
+function Ratings({ t, x }: { t: any; x: any }) {
+  const s = x?.scores ?? {};
+  const rows = ([
+    [t.rating?.toFixed(1), '/10', 'IMDb', `${num(t.votes)} votes`, t.imdbId && `https://www.imdb.com/title/${t.imdbId}/`],
+    [s.tomatoes, '%', 'Rotten Tomatoes', 'Critics'], [s.tomatoesAudience, '%', 'Rotten Tomatoes', 'Audience'], [s.metacritic, '/100', 'Metacritic', 'Critics'],
+    [x?.tmdbRating?.toFixed(1), '/10', 'TMDB', x && `${num(x.tmdbVotes ?? 0)} votes`, t.tmdbId && `https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`],
+  ] as [string | number | null, string, string, string, string?][]).filter(([v]) => v);
+  if (!rows.length) return null;
+  return <ul className="ratings num" aria-label="Ratings">{rows.map(([v, of, name, sub, url]) => {
+    const body = <><span className="score">{v}<small>{of}</small></span>{LOGOS[name] ? <img src={LOGOS[name]} alt={name} /> : <b>{name}</b>}<span className="small soft">{sub}</span></>;
+    return <li key={name + sub}>{url ? <a href={url} target="_blank" rel="noreferrer">{body}</a> : <div>{body}</div>}</li>;
+  })}</ul>;
+}
+function About({ x, show }: { x: any; show: boolean }) {
+  const facts = ([
+    [x.directors?.length > 1 ? 'Directors' : 'Director', x.directors?.join(', ')], ['Created by', x.creators?.join(', ')], [x.writers?.length > 1 ? 'Writers' : 'Writer', x.writers?.join(', ')],
+    [show ? 'First aired' : 'Released', x.released && fmtDate(x.released)], ['Age rating', x.certificates && ageRating(x.certificates)], [show ? 'Network' : 'Studio', x.companies?.join(', ')],
+  ] as [string, string | undefined][]).filter(([, v]) => v);
+  return <>
+    {facts.length > 0 && <dl className="about">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+    {x.cast?.length > 0 && <section><h2>Cast</h2><ul className="cast" tabIndex={0} aria-label="Cast">{x.cast.map((p: any, i: number) => <li key={i}><Photo {...p} /><b>{p.name}</b>{p.role && <span className="soft">{p.role}</span>}</li>)}</ul></section>}
+  </>;
+}
+function Photo({ name, photo }: { name: string; photo: string | null }) {
+  const [bad, setBad] = useState(false);
+  return <div className="photo">{photo && !bad ? <img src={`/api/v1/cast/${photo}`} alt="" loading="lazy" onError={() => setBad(true)} /> : <span aria-hidden>{name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('')}</span>}</div>;
 }
 function Plays({ plays }: { plays: any[] }) {
   const remove = useAct((id: number) => del(`plays/${id}`), 'Viewing removed');

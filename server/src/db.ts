@@ -175,6 +175,12 @@ export const migrations: string[] = [
   -- Which titles the Plex server holds, for links into Plex. Replaced as a whole by each library sync, so backups leave it out.
   CREATE TABLE plex_library (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, rating_key TEXT NOT NULL);
   `,
+  `
+  -- Cast, crew and scores of titles somebody has opened. Fetched again when needed, so backups leave it out.
+  CREATE TABLE title_details (
+    title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, data TEXT NOT NULL, sources TEXT NOT NULL, fetched_at TEXT NOT NULL
+  );
+  `,
 ];
 
 export function openDb(file: string): Db {

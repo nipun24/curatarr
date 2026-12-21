@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Title pages show the cast, director or creator, writers, release date, age rating, studio or network, tagline and trailer.
+- Rotten Tomatoes and Metacritic scores, when Radarr or Plex is connected.
+
 ## 1.0.0
 
 The first release.

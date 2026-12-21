@@ -217,9 +217,12 @@ export async function syncPlexLibrary(progress: (m: string) => void) {
   }
 }
 
+export const plexKey = (titleId: number) =>
+  (getSettings('plex').token ? get<{ rating_key: string }>('SELECT rating_key FROM plex_library WHERE title_id = ?', titleId)?.rating_key : undefined);
+
 /** Where a title opens in Plex, for people who watch on this server. */
 export function plexLink(titleId: number, user: { id: number; role: string }): string | null {
-  const key = get<{ rating_key: string }>('SELECT rating_key FROM plex_library WHERE title_id = ?', titleId)?.rating_key;
+  const key = plexKey(titleId);
   const { machineId } = getSettings('plex');
   if (!key || !machineId || (user.role !== 'admin' && !get('SELECT 1 FROM plex_accounts WHERE user_id = ?', user.id))) return null;
   return `https://app.plex.tv/desktop/#!/server/${machineId}/details?key=${encodeURIComponent(`/library/metadata/${key}`)}`;

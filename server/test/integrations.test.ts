@@ -15,7 +15,7 @@ const radarr = await mock((r) => {
   if (p === '/movie' && r.method === 'GET') return { body: library };
   if (p === '/movie') { const m = JSON.parse(r.body); const made = { ...m, id: library.length + 1, hasFile: false }; library.push(made); return { status: 201, body: made }; }
   const tmdb = p.match(/lookup\/tmdb\?tmdbId=(\d+)/)?.[1] ?? (p.includes('tt0087182') ? '841' : undefined);
-  if (tmdb) return { body: { title: `Film ${tmdb}`, tmdbId: Number(tmdb), images: [{ coverType: 'poster', remoteUrl: 'http://x/p.jpg' }], titleSlug: tmdb } };
+  if (tmdb) return { body: { title: `Film ${tmdb}`, tmdbId: Number(tmdb), images: [{ coverType: 'poster', remoteUrl: 'http://x/p.jpg' }], titleSlug: tmdb, ratings: { imdb: { value: 8 }, rottenTomatoes: { value: 83 }, metacritic: { value: 74 }, trakt: { value: 0 } } } };
   return undefined;
 });
 const plexHistory: any[] = [
@@ -41,7 +41,7 @@ const plex = await mock(async (r) => {
     const u = new URL(r.url, 'http://x'), all = plexLibrary[u.pathname.split('/')[3]!] ?? [], s = Number(u.searchParams.get('X-Plex-Container-Start'));
     return c({ totalSize: all.length, Metadata: all.slice(s, s + 1) });
   }
-  if (r.url.startsWith('/library/metadata/10')) return c({ Metadata: [{ title: 'Dune', year: 2021, Guid: [{ id: 'imdb://tt1160419' }, { id: 'tmdb://438631' }] }] });
+  if (r.url.startsWith('/library/metadata/10')) return c({ Metadata: [{ title: 'Dune', year: 2021, rating: 7.4, ratingImage: 'imdb://image.rating', Rating: [{ image: 'imdb://image.rating', value: 8, type: 'audience' }, { image: 'rottentomatoes://image.rating.ripe', value: 8.4, type: 'critic' }, { image: 'rottentomatoes://image.rating.upright', value: 9, type: 'audience' }], Guid: [{ id: 'imdb://tt1160419' }, { id: 'tmdb://438631' }] }] });
   if (r.url.startsWith('/library/metadata/20')) return c({ Metadata: [{ title: 'Breaking Bad', Guid: [{ id: 'tvdb://81189' }] }] });
   return undefined;
 });
@@ -263,6 +263,11 @@ test('titles on the Plex server link to it, for people who use it', async () => 
   expect(await link('tt1160419')).toBe('https://app.plex.tv/desktop/#!/server/m1/details?key=%2Flibrary%2Fmetadata%2F10');
   expect(await link('tt0903747')).toMatch(/metadata%2F20$/); // an older agent's ID
   expect(await link('tt0211915')).toBeNull(); // same name as a film, but no ID, so it could be anything
+  // Plex knows this server's copy best. Radarr fills in the rest, and films that are not in Plex.
+  const scores = async (imdb: string) => (await c.get(`titles/${id(imdb)}/details`)).json.scores;
+  expect(await scores('tt1160419')).toEqual({ tomatoes: 84, tomatoesAudience: 90, metacritic: 74 });
+  expect(await scores('tt0087182')).toEqual({ tomatoes: 83, tomatoesAudience: null, metacritic: 74 });
+  expect(await scores('tt0903747')).toEqual({ tomatoes: null, tomatoesAudience: null, metacritic: null });
   const d = t.client();
   await d.post('auth/login', { username: 'dave', password: 'dave password' });
   expect(await link('tt1160419', d)).toBeNull();

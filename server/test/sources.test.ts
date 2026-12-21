@@ -3,7 +3,12 @@ import { admin, boot, mock, seedCatalog } from './helpers.ts';
 
 let down = false, broken = '';
 const movie = (id: number, imdb: string, o: object = {}) => ({ id, imdb_id: imdb, overview: `About ${id}`, poster_path: `/${id}.jpg`, original_language: 'en', origin_country: ['US'], runtime: 100, ...o });
-const MOVIES = [movie(278, 'tt0111161'), movie(194, 'tt0211915', { original_language: 'fr', origin_country: ['FR', 'DE'] }), movie(438631, 'tt1160419'), movie(841, 'tt0087182', { original_language: 'cn' }), movie(5, 'tt7777777')];
+const MOVIES = [movie(278, 'tt0111161'), movie(194, 'tt0211915', { original_language: 'fr', origin_country: ['FR', 'DE'] }), movie(438631, 'tt1160419', {
+  tagline: 'It begins', release_date: '2021-09-15', vote_average: 7.8, vote_count: 1000, production_companies: [{ name: 'Legendary' }],
+  credits: { cast: [{ name: 'Timothée Chalamet', character: 'Paul', profile_path: '/abc12.jpg' }, { name: 'Nobody', character: '', profile_path: '/../x' }], crew: [{ name: 'Denis Villeneuve', job: 'Director' }, { name: 'Denis Villeneuve', job: 'Screenplay' }, { name: 'Jon Spaihts', job: 'Screenplay' }] },
+  release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: '' }, { certification: 'PG-13' }] }, { iso_3166_1: 'FR', release_dates: [{ certification: '' }] }] },
+  videos: { results: [{ site: 'YouTube', type: 'Teaser', key: 'teaser1' }, { site: 'YouTube', type: 'Trailer', key: 'fanmade' }, { site: 'YouTube', type: 'Trailer', key: 'n9xhJrPXop4', official: true }] },
+}), movie(841, 'tt0087182', { original_language: 'cn' }), movie(5, 'tt7777777')];
 const SHOWS = [{ id: 1396, imdb: 'tt0903747', tvdb: 81189 }, { id: 2996, imdb: 'tt0290978', tvdb: 78107 }];
 const tmdb = await mock((r) => {
   const u = new URL(r.url, 'http://x');
@@ -42,6 +47,10 @@ let c: Awaited<ReturnType<typeof admin>>;
 beforeAll(async () => { c = await admin(t); await seedCatalog(t); });
 const row = (imdb: string) => t.get<any>('SELECT * FROM titles WHERE imdb_id = ?', imdb);
 const match = async () => { const { enqueue } = await import('../src/jobs.ts'); const j = enqueue('titles.match'); await t.idle(); return t.job(j.id); };
+
+test('details need no key, and say nothing without one', async () => {
+  expect((await c.get(`titles/${row('tt1160419').id}/details`)).json).toEqual({ scores: { tomatoes: null, tomatoesAudience: null, metacritic: null } });
+});
 
 test('a wrong key is refused before it is saved', async () => {
   expect((await c.put('settings/tmdb', { apiKey: 'bad' })).json.error).toMatch(/TMDB did not accept/);
@@ -157,4 +166,25 @@ test('TVDB supplies episodes and TMDB the summary', async () => {
   expect(s).not.toContain('vk');
   await c.put('settings/tvdb', { apiKey: '' });
   expect((await c.get('settings')).json.tvdb).toEqual({ hasApiKey: false, hasPin: false });
+});
+
+test('cast, crew and other details come from TMDB and outlive it', async () => {
+  const get = async (imdb: string) => (await c.get(`titles/${row(imdb).id}/details`)).json;
+  down = false; broken = '';
+  await c.put('settings/tmdb', { apiKey: 'good' });
+  await t.idle();
+  const dune = await get('tt1160419');
+  expect(dune).toMatchObject({
+    tagline: 'It begins', released: '2021-09-15', tmdbRating: 7.8, directors: ['Denis Villeneuve'], writers: ['Denis Villeneuve', 'Jon Spaihts'], companies: ['Legendary'],
+    certificates: { US: 'PG-13' }, trailer: 'n9xhJrPXop4', cast: [{ name: 'Timothée Chalamet', role: 'Paul', photo: 'abc12.jpg' }, { name: 'Nobody', role: null, photo: null }],
+  });
+  const asked = tmdb.seen.length;
+  await get('tt1160419');
+  expect(tmdb.seen.length).toBe(asked); // kept
+  t.run("UPDATE title_details SET fetched_at = '2020-01-01T00:00:00.000Z'");
+  down = true;
+  expect(await get('tt1160419')).toEqual(dune);
+  down = false;
+  expect((await c.get('cast/..%2F..%2Fsecret.key')).status).toBe(400);
+  expect((await t.client().get(`titles/${row('tt1160419').id}/details`)).status).toBe(401);
 });

@@ -7,7 +7,8 @@ import { catalogReady } from '../catalog/index.ts';
 import { all, get, now, tx } from '../db.ts';
 import { checkReferences, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
-import { canDescribeMovies, poster, refreshMovie, refreshShowOnce } from '../metadata.ts';
+import { details, PHOTO } from '../details.ts';
+import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshShowOnce } from '../metadata.ts';
 import { plexLink } from '../plex.ts';
 import { publicTitle, resolveTitle, search, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
@@ -115,6 +116,14 @@ export default async function (app: FastifyInstance) {
       plex: plexLink(t.id, req.user!),
       lists: all('SELECT l.id, l.name FROM list_items li JOIN lists l ON l.id = li.list_id WHERE li.title_id = ? AND (l.user_id = ? OR l.shared = 1) ORDER BY l.name', t.id, uid),
     };
+  });
+  // Separate from the title itself, so a slow source never holds up the page.
+  app.get('/titles/:id/details', async (req) => details(getTitle(idOf(req.params))));
+  app.get('/cast/:name', { config: { rateLimit: false } }, async (req, reply) => {
+    const { name } = parse(z.object({ name: z.string().regex(PHOTO) }), req.params);
+    const file = await castPhoto(name);
+    if (!file) return reply.code(204).header('Cache-Control', 'private, max-age=600').send();
+    return reply.header('Cache-Control', 'private, max-age=604800').type(file.endsWith('png') ? 'image/png' : file.endsWith('webp') ? 'image/webp' : 'image/jpeg').send(fs.createReadStream(file));
   });
   app.get('/titles/:id/poster', { config: { rateLimit: false } }, async (req, reply) => {
     const file = await poster(getTitle(idOf(req.params)));

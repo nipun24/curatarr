@@ -83,7 +83,7 @@ The catalogue, search, lists and history all live in your own database. These so
 | Source | Used for | Account | If it disappears |
 | --- | --- | --- | --- |
 | IMDb datasets | Titles, ratings, votes | None | The last copy stays in use. New titles stop arriving. |
-| TMDB | IDs, posters, summaries, languages, countries | Free key | What was fetched stays in use. |
+| TMDB | IDs, posters, summaries, cast, languages, countries | Free key | What was fetched stays in use. |
 | TVDB | Episodes | Key | What was fetched stays in use, then the next source. |
 | Sonarr, Radarr | The same details, when TMDB or TVDB has no answer | Yours | The next source is used. |
 | TVmaze | Episodes and show posters, as a backup | None | Season and episode numbers come from IMDb. |
@@ -114,6 +114,10 @@ Upload an export on the Import page. Curatarr reads it and shows what it would a
 Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.
 
 Movies and shows on your server get an **Open in Plex** button, for administrators and anyone matched to a Plex account. The library is read every hour.
+
+## Ratings
+
+IMDb ratings are always there, and TMDB's with a TMDB key. Rotten Tomatoes has no free service of its own, so its scores come from Radarr (movies) and from Plex (movies and shows on your server). Radarr also gives Metacritic scores.
 
 ## Single sign-on
 
@@ -185,3 +189,5 @@ npm run dev:web
 ## License
 
 [Apache 2.0](LICENSE)
+
+The IMDb and TMDB names and logos are trademarks of their owners, are not covered by this license, and do not imply endorsement.
