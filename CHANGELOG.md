@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Home shows every suggestion made for you, nine across: about 60, plus every show left halfway. Home scrolls again.
+- Home shows every suggestion made for you, nine across: about 60. Home scrolls again.
+- Shows left halfway are no longer suggested on Home. They are still in Library.
 - “Seen it?” suggestions are recent movies that fit your taste, on your watchlist or not. Being on the watchlist no longer puts a movie first.
 - History shows posters by month, with the date and episode number. An evening of one show's episodes is one poster, and its ✕ removes them all.
 

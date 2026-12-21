@@ -6,7 +6,7 @@ import { Tracker } from '../Track.tsx';
 import { Card, Empty, Head, Load, Poster, say, Strip, useAct } from '../ui.tsx';
 
 interface Under { title: Title; episode: Episode; strip: string[]; aired: number; watched: number }
-export type Pick = Title & { from: 'left' | 'show' | 'movie' | 'seen'; reason: string | null };
+export type Pick = Title & { from: 'show' | 'movie' | 'seen'; reason: string | null };
 interface HomeData { next: Under[]; waiting: number; picks: Pick[]; choosing: boolean; catalogReady: boolean; started: boolean }
 
 function CatalogNotice({ user }: { user: User }) {

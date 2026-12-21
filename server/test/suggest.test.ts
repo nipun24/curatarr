@@ -34,7 +34,7 @@ const show = (title: string, episodes: number, seen: number, last: number, aired
 // Home sends one mixed grid. Each source keeps its own order inside it.
 const home = async () => {
   const h = (await c.get('home')).json, by = (from: string) => h.picks.filter((p: any) => p.from === from);
-  return { ...h, left: by('left'), start: by('show'), forYou: by('movie'), movies: by('seen') };
+  return { ...h, start: by('show'), forYou: by('movie'), movies: by('seen') };
 };
 const names = (xs: any[]) => xs.map((x) => x.title?.title ?? x.title);
 
@@ -111,7 +111,7 @@ test('a rating counts when there is one', () => {
   expect(of('Space 6')).toBeLessThan(0);
 });
 
-test('shows left halfway are kept apart from those being watched', async () => {
+test('shows left halfway are neither up next nor suggested', async () => {
   show('Series 0', 10, 4, 2); // watching
   show('Series 2', 10, 8, 200); // left, nearly done
   show('Series 4', 30, 4, 300); // left early
@@ -119,8 +119,8 @@ test('shows left halfway are kept apart from those being watched', async () => {
   show('Series 8', 10, 5, 400); await c.put(`titles/${id('Series 8')}/state`, { dropped: true });
   const h = await home();
   expect(names(h.next).sort()).toEqual(['Series 0', 'Series 6']);
-  expect(h.left[0].reason).toBe('Left at S01E09');
-  expect(names(h.left)).toEqual(['Series 2', 'Series 4']);
+  expect(names(h.picks)).not.toContain('Series 2');
+  expect(names(h.picks)).not.toContain('Series 4');
 });
 
 test('Home is one grid in an order that holds for the day, with every title once', async () => {
@@ -129,7 +129,7 @@ test('Home is one grid in an order that holds for the day, with every title once
   expect(new Set(a).size).toBe(a.length);
   const h = await home();
   expect(h.next.length).toBeLessThanOrEqual(3);
-  expect([...new Set(h.picks.map((p: any) => p.from))]).toEqual(expect.arrayContaining(['left', 'show', 'movie']));
+  expect([...new Set(h.picks.map((p: any) => p.from))]).toEqual(expect.arrayContaining(['show', 'movie']));
 });
 
 test('each person can turn suggestions off, and start over', async () => {

@@ -96,11 +96,9 @@ function useReject(t: { id: number; title: string }) {
   const undo = useAct(() => put(`titles/${t.id}/rejected`, { rejected: false }));
   return useAct(() => put(`titles/${t.id}/rejected`, { rejected: true }), () => say(`${t.title} will not be suggested again`, () => undo.mutate()));
 }
-/** `offer` is for suggestions: its reason shows on hover, and it can be turned down. A show left halfway is dropped instead. */
-export function Card({ t, extra, why, big, offer }: { t: Title; extra?: ReactNode; why?: (t: Title) => void; big?: boolean; offer?: { from: string; reason: string | null } }) {
-  const no = useReject(t), back = useAct(() => put(`titles/${t.id}/state`, { dropped: false }));
-  const drop = useAct(() => put(`titles/${t.id}/state`, { dropped: true }), () => say(`${t.title} dropped`, () => back.mutate()));
-  const left = offer?.from === 'left';
+/** `offer` is for suggestions: its reason shows on hover, and it can be turned down. */
+export function Card({ t, extra, why, offer }: { t: Title; extra?: ReactNode; why?: (t: Title) => void; offer?: { reason: string | null } }) {
+  const no = useReject(t);
   const seen = useTrack(t);
   const act = useAct(() => put(`titles/${t.id}/state`, { watchlist: !t.watchlist }), t.watchlist ? 'Taken off your watchlist' : 'On your watchlist');
   return <div className="card">
@@ -111,10 +109,9 @@ export function Card({ t, extra, why, big, offer }: { t: Title; extra?: ReactNod
       <div className="meta num"><span>{t.year ?? 'No date'}</span>{t.rating && <span title={`${num(t.votes)} votes`}>{t.rating.toFixed(1)} <span className="small">({compact(t.votes)})</span></span>}</div>
     </Link>
     {why && <button type="button" className="ask" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
-    {offer && <button type="button" className="quick left" title={left ? 'Drop this show' : 'Not interested'} aria-label={left ? `Drop ${t.title}` : `Not interested in ${t.title}`} disabled={no.isPending || drop.isPending} onClick={() => (left ? drop : no).mutate()}><X size={17} /></button>}
+    {offer && <button type="button" className="quick left" title="Not interested" aria-label={`Not interested in ${t.title}`} disabled={no.isPending} onClick={() => no.mutate()}><X size={17} /></button>}
     {extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
-    {t.kind === 'movie' && (big ? <button type="button" className="btn seen" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={16} />Track</button>
-      : !extra && !t.watched && <button type="button" className="quick second" title="Mark watched" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={18} /></button>)}
+    {t.kind === 'movie' && !extra && !t.watched && <button type="button" className="quick second" title="Mark watched" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={18} /></button>}
   </div>;
 }
 export const Grid = ({ items, extra, why }: { items: Title[]; extra?: (t: Title) => ReactNode; why?: (t: Title) => void }) => <div className="grid">{items.map((t) => <Card key={t.id} t={t} extra={extra?.(t)} why={why} />)}</div>;
