@@ -42,7 +42,7 @@ export type Reason = { text: string; ok: boolean; actual: string | null } | { ma
 export interface Rules {
   kind: Kind; types: string[]; genresAny: string[]; genresAll: string[]; genresNone: string[]; languages: string[]; languagesNone: string[]; countries: string[]; countriesNone: string[];
   yearMin?: number | null; yearMax?: number | null; lastYears?: number | null; ratingMin?: number | null; ratingMax?: number | null; votesMin?: number | null; votesMax?: number | null; runtimeMin?: number | null; runtimeMax?: number | null;
-  ended?: boolean | null; titleHas?: string | null; titleNot?: string | null; fromLists: number[]; inLists: number[]; notInLists: number[];
+  ended?: boolean | null; titleHas?: string | null; titleNot?: string | null; fromLists: number[]; inLists: number[]; notInLists: number[]; services: number[]; serviceCountry: string;
   hideWatched: boolean; hideDropped: boolean; hideInLibrary: boolean; hideWatchlisted: boolean; onlyWatchlisted: boolean; needsId: boolean; advanced?: Group | null; sort: string; ascending: boolean; limit: number;
 }
 export interface List {
@@ -52,7 +52,7 @@ export interface List {
 export interface Job { id: number; type: string; status: 'queued' | 'running' | 'done' | 'failed'; message: string | null; progress: number | null; error: string | null; result: any; createdAt: string; finishedAt: string | null }
 
 export const emptyRules = (kind: Kind): Rules => ({
-  kind, types: [], genresAny: [], genresAll: [], genresNone: [], languages: [], languagesNone: [], countries: [], countriesNone: [], fromLists: [], inLists: [], notInLists: [],
+  kind, types: [], genresAny: [], genresAll: [], genresNone: [], languages: [], languagesNone: [], countries: [], countriesNone: [], fromLists: [], inLists: [], notInLists: [], services: [], serviceCountry: '',
   hideWatched: false, hideDropped: false, hideInLibrary: false, hideWatchlisted: false, onlyWatchlisted: false, needsId: false, sort: 'trend', ascending: false, limit: 100,
 });
 

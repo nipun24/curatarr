@@ -8,6 +8,7 @@ import { appendToList } from '../importers/apply.ts';
 import { checkReferences, countMatches, evaluate, explain, getList, itemsOf, refreshList, Rules, type List } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { decorate } from './library.ts';
+import { ensureStreaming } from '../streaming.ts';
 import { idOf, parse } from './util.ts';
 
 const Body = z.object({
@@ -40,6 +41,7 @@ export default async function (app: FastifyInstance) {
   app.post('/lists/preview', async (req) => {
     const r = parse(Rules, (req.body as any)?.rules);
     checkReferences(r, req.user!);
+    await ensureStreaming(r);
     return { total: countMatches(r, req.user!.id), items: decorate(req.user!.id, evaluate(r, req.user!.id, Math.min(r.limit, 24))) };
   });
   /** Why a title does or does not fit: for a saved list, or for rules still being edited. */
@@ -50,6 +52,7 @@ export default async function (app: FastifyInstance) {
     if (l && l.mode !== 'smart') throw new AppError(400, 'Only smart lists have rules');
     const r = parse(Rules, l ? JSON.parse(l.rules!) : b.rules);
     checkReferences(r, req.user!, l?.id);
+    await ensureStreaming(r);
     const reasons = explain(r, req.user!.id, t.id);
     const position = l && get<{ position: number }>('SELECT position FROM list_items WHERE list_id = ? AND title_id = ?', l.id, t.id)?.position;
     return { title: t.title, year: t.year, fits: reasons.every((x) => x.ok), reasons, sort: r.sort, limit: r.limit, position: position === undefined ? null : position + 1 };

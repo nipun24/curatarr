@@ -181,6 +181,18 @@ export const migrations: string[] = [
     title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, data TEXT NOT NULL, sources TEXT NOT NULL, fetched_at TEXT NOT NULL
   );
   `,
+  `
+  -- What is popular on the streaming services used in rules. Fetched again when needed, so backups leave it out.
+  CREATE TABLE streaming_charts (
+    kind TEXT NOT NULL, country TEXT NOT NULL, service INTEGER NOT NULL, name TEXT NOT NULL, fetched_at TEXT NOT NULL,
+    PRIMARY KEY (kind, country, service)
+  ) WITHOUT ROWID;
+  CREATE TABLE streaming_titles (
+    kind TEXT NOT NULL, country TEXT NOT NULL, service INTEGER NOT NULL, title_id INTEGER NOT NULL REFERENCES titles ON DELETE CASCADE,
+    rank INTEGER NOT NULL, PRIMARY KEY (kind, country, service, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX streaming_titles_title ON streaming_titles(title_id);
+  `,
 ];
 
 export function openDb(file: string): Db {

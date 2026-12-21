@@ -5,7 +5,7 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
 ![Home, with the next episode of each show](docs/screenshots/home.jpg)
 
 - **Track** what you watch by hand, from Plex, or through an API.
-- **Build lists** from rules: genre, year, rating, votes, language, country, runtime, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
+- **Build lists** from rules: genre, year, rating, votes, language, country, runtime, streaming service, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
 - **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
 - **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
 - **Look back** with a day-by-day viewing history, and your top genres and shows.
@@ -94,6 +94,7 @@ The catalogue, search, lists and history all live in your own database. These so
 | --- | --- | --- | --- |
 | IMDb datasets | Titles, ratings, votes | None | The last copy stays in use. New titles stop arriving. |
 | TMDB | IDs, posters, summaries, cast, languages, countries | Free key | What was fetched stays in use. |
+| TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on each streaming service | The same key | The last results stay in use. |
 | TVDB | Episodes | Key | What was fetched stays in use, then the next source. |
 | Sonarr, Radarr | The same details, when TMDB or TVDB has no answer | Yours | The next source is used. |
 | TVmaze | Episodes and show posters, as a backup | None | Season and episode numbers come from IMDb. |

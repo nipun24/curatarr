@@ -27,7 +27,25 @@ function Pick({ label, options, yes, no, on, name }: { label: string; options: s
     {chosen.length > 0 && <Tri options={chosen} yes={yes} no={no} on={on} name={name} />}
   </div>;
 }
-export const SORTS: [string, string][] = [['trend', 'Trending now'], ['weighted', 'Best rated'], ['votes', 'Most voted'], ['rating', 'Raw rating'], ['year', 'Newest'], ['runtime', 'Longest'], ['title', 'Title'], ['random', 'Random']];
+export const SORTS: [string, string][] = [['trend', 'Trending now'], ['weighted', 'Best rated'], ['votes', 'Most voted'], ['rating', 'Raw rating'], ['year', 'Newest'], ['runtime', 'Longest'], ['title', 'Title'], ['random', 'Random'], ['streaming', 'Most popular on the service']];
+
+const PLACE = 'curatarr.country';
+/** The country chosen last, or a guess from the browser's language. */
+const home = () => { try { return localStorage.getItem(PLACE) ?? new Intl.Locale(navigator.language).maximize().region ?? 'US'; } catch { return 'US'; } };
+function Streaming({ r, set }: { r: Rules; set: Set }) {
+  const country = r.serviceCountry || home();
+  const q = useQuery({ queryKey: ['streaming', country], queryFn: () => api<{ ready: boolean; countries: string[]; services: { id: number; name: string }[] }>(`streaming?country=${country}`), staleTime: 36e5 });
+  const d = q.data, nameOf = (id: number) => d?.services.find((s) => s.id === id)?.name ?? (d ? 'Not in this country' : '…');
+  // The service's own order is what people expect here, unless they picked another one.
+  const choose = (services: number[]) => set({ services, serviceCountry: services.length ? country : r.serviceCountry, ...(services.length && !r.services.length && r.sort === 'trend' ? { sort: 'streaming' } : !services.length && r.sort === 'streaming' ? { sort: 'trend' } : {}) });
+  if (d && !d.ready && !r.services.length) return <div className="field">Streaming on<small>Needs a TMDB key, which an administrator can add in Settings, Services.</small></div>;
+  return <div className="field">Streaming on
+    <div className="two"><select aria-label="Add a streaming service" value="" disabled={!d?.services.length} onChange={(e) => choose([...r.services, Number(e.target.value)])}><option value="">{q.isPending ? 'Loading…' : 'Any. Choose to narrow…'}</option>{d?.services.filter((s) => !r.services.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+      <select aria-label="Country for streaming services" value={country} onChange={(e) => { try { localStorage.setItem(PLACE, e.target.value); } catch { /* private window */ } set({ serviceCountry: e.target.value }); }}>{[...new Set([country, ...(d?.countries ?? [])])].map((c) => [c, countryName(c)] as const).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></div>
+    {r.services.length > 0 && <div className="chips">{r.services.map((id) => <button type="button" key={id} className="chip in" aria-label={`Remove ${nameOf(id)}`} onClick={() => choose(r.services.filter((x) => x !== id))}>{nameOf(id)} ×</button>)}</div>}
+    {q.isError ? <small className="bad">{(q.error as Error).message}</small> : <small>The 500 most popular titles on each service, updated daily. Streaming data from <a href="https://www.justwatch.com" target="_blank" rel="noreferrer">JustWatch</a>.</small>}
+  </div>;
+}
 
 export function RuleEditor({ rules: r, set, selfId, extra }: { rules: Rules; set: Set; selfId?: number; extra?: ReactNode }) {
   const facets = useQuery({ queryKey: ['facets'], queryFn: () => api<{ genres: string[]; languages: string[]; countries: string[] }>('facets'), staleTime: 36e5 }).data ?? { genres: [], languages: [], countries: [] };
@@ -35,7 +53,8 @@ export function RuleEditor({ rules: r, set, selfId, extra }: { rules: Rules; set
   const listName = (id: string) => lists.find((l) => String(l.id) === id)?.name ?? 'A deleted list';
   const s = (x: number[]) => x.map(String), n = (x: string[]) => x.map(Number);
   return <>
-    <div className="two"><Field label="Order by"><select value={r.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>{extra}</div>
+    <div className="two"><Field label="Order by"><select value={r.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.filter(([v]) => v !== 'streaming' || r.services.length > 0).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>{extra}</div>
+    <Streaming r={r} set={set} />
     <div className="field">Genres<Tri options={facets.genres} yes={r.genresAny} no={r.genresNone} on={(genresAny, genresNone) => set({ genresAny, genresNone })} /><small>Click once to include, again to exclude.</small></div>
     {r.genresAny.length > 1 && <Check_ label="Must have every chosen genre" value={r.genresAll.length > 0} onChange={(v) => set({ genresAll: v ? r.genresAny : [] })} />}
     <div className="two"><Range label="Year" a={['yearMin', r.yearMin]} b={['yearMax', r.yearMax]} set={set} /><Field label="Or the last few years"><Num label="Years" placeholder="For example 2" v={r.lastYears} on={(v) => set({ lastYears: v })} /></Field></div>

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, Check, Clapperboard, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
+import { Ban, Bookmark, Check, Clapperboard, ExternalLink, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
@@ -26,12 +26,14 @@ function Detail({ t, user }: { t: any; user: User }) {
   useEffect(() => { if (x && thin) void client.invalidateQueries({ queryKey: ['title'] }); }, [!!x]);
   const s = t.state, eps: Episode[] = t.episodes;
   const targets = (features.data?.instances ?? []).filter((i: any) => (i.type === 'radarr') === (t.kind === 'movie') && !t.library.some((l: any) => l.id === i.id));
-  const years = t.kind === 'show' && t.year ? `${t.year}–${t.endYear ?? (t.status === 'ended' ? '' : 'now')}` : t.year;
+  // The same test as the Status filter: an end year from IMDb, or the episode source saying so.
+  const run = t.kind !== 'show' ? null : t.endYear || t.status === 'ended' ? 'Ended' : t.status === 'upcoming' ? 'Upcoming' : t.status === 'continuing' ? 'Continuing' : null;
+  const years = t.kind === 'show' && t.year ? (t.endYear === t.year || (t.status === 'ended' && !t.endYear) ? t.year : `${t.year}–${t.endYear ?? 'now'}`) : t.year;
   return <div className="detail">
     <Poster id={t.id} title={t.title} year={t.year} />
     <div>
       <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
-      <div className="facts num"><span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
+      <div className="facts num">{run && <span className={`airing ${run.toLowerCase()}`}>{run}</span>}<span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
       <Ratings t={t} x={x} waiting={waiting} />
       <div className="row">
         {t.kind === 'movie' && <button className={`btn ${s.plays ? '' : 'main'}`} onClick={() => setDialog('when')}><Check size={17} />{s.plays ? `Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}` : 'Mark watched'}</button>}
@@ -48,7 +50,8 @@ function Detail({ t, user }: { t: any; user: User }) {
       <div className="row"><div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} className={s.rating >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={s.rating === n} onClick={() => state.mutate({ rating: s.rating === n ? null : n })}><i /></button>)}</div><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
       {x?.tagline && <p className="tagline">{x.tagline}</p>}
       {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
-      <div className="facts small">{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.map((l: any) => <Link key={l.id} to={`/lists/${l.id}`}>{l.name}</Link>)}{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb</a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB</a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB</a>}</div>
+      <div className="places small">{(t.library.length > 0 || t.lists.length > 0) && <div>{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.length > 0 && <span className="soft">In your lists</span>}{t.lists.map((l: any) => <Link key={l.id} className="chip" to={`/lists/${l.id}`}>{l.name}</Link>)}</div>}
+        {(t.imdbId || t.tmdbId || t.tvdbId) && <div><span className="soft">Look up on</span>{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb<ExternalLink size={12} aria-hidden /></a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB<ExternalLink size={12} aria-hidden /></a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB<ExternalLink size={12} aria-hidden /></a>}</div>}</div>
       {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
       {waiting && <Bones label="Loading the cast and details"><AboutBones /></Bones>}
       {x && <About x={x} show={t.kind === 'show'} />}

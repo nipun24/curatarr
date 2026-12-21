@@ -12,6 +12,7 @@ import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, r
 import { plexLink } from '../plex.ts';
 import { publicTitle, resolveTitle, search, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
+import { choices, ensureStreaming } from '../streaming.ts';
 import * as track from '../tracking.ts';
 import { idOf, parse } from './util.ts';
 
@@ -44,9 +45,11 @@ export default async function (app: FastifyInstance) {
     const r = parse(Rules, (req.body as any)?.rules);
     const { page, size } = parse(Page, req.body);
     checkReferences(r, req.user!);
+    await ensureStreaming(r);
     return decorate(req.user!.id, evaluate(r, req.user!.id, size, (page - 1) * size));
   });
   app.get('/facets', async () => facets());
+  app.get('/streaming', async (req) => choices(parse(z.object({ country: z.string().regex(/^[A-Z]{2}$/) }), req.query).country));
 
   app.get('/home', async (req) => {
     const uid = req.user!.id;

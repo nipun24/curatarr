@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Filter by streaming service and country, in Discover and in smart lists, with a TMDB key.
+- Show pages say whether a show has ended or is continuing, and set your lists apart from links to other sites.
+
 ## 1.1.0
 
 - Restore a backup from Settings, from the list or from a file. It shows what is inside first, and backs up what it replaces.

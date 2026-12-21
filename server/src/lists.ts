@@ -4,12 +4,13 @@ import { AppError, type User } from './auth.ts';
 import { all, get, now, run, tx } from './db.ts';
 import { errText } from './log.ts';
 import { fetchUserUrl } from './net.ts';
+import { ensureStreaming, serviceName } from './streaming.ts';
 import { resolveTitle, type Kind, type Title } from './titles.ts';
 
 const words = z.array(z.string().regex(/^[\p{L}\p{N} _-]{1,40}$/u)).max(60).default([]);
 const opt = (min: number, max: number) => z.number().min(min).max(max).nullish();
 const ids = z.array(z.number().int().positive()).max(50).default([]);
-export const SORTS = ['trend', 'weighted', 'votes', 'rating', 'year', 'title', 'runtime', 'random'] as const;
+export const SORTS = ['trend', 'weighted', 'votes', 'rating', 'year', 'title', 'runtime', 'random', 'streaming'] as const;
 
 // ---- Advanced rules: a tree of conditions, where each group needs all or any of its parts ----
 const NUMBERS = { year: 't.year', rating: 't.rating', votes: 't.votes', runtime: 't.runtime', myRating: 'x.rating', plays: 'count' } as const;
@@ -37,6 +38,7 @@ export const Rules = z.object({
   votesMin: opt(0, 1e8), votesMax: opt(0, 1e8), runtimeMin: opt(0, 2000), runtimeMax: opt(0, 2000),
   ended: z.boolean().nullish(), titleHas: z.string().max(100).nullish(), titleNot: z.string().max(100).nullish(),
   fromLists: ids, inLists: ids, notInLists: ids,
+  services: z.array(z.number().int().positive()).max(12).default([]), serviceCountry: z.string().regex(/^([A-Z]{2})?$/).default(''),
   hideWatched: z.boolean().default(false), hideDropped: z.boolean().default(false), hideInLibrary: z.boolean().default(false), hideWatchlisted: z.boolean().default(false),
   onlyWatchlisted: z.boolean().default(false), needsId: z.boolean().default(false),
   advanced: Group.refine((g) => size(g) <= 100, 'Use at most 100 conditions, in groups up to 5 deep').nullish(),
@@ -79,6 +81,12 @@ const titlePart = (has: boolean, v: string) => has
 function listPart(xs: number[], inside: boolean): Part {
   const names = xs.map((id) => get<{ name: string }>('SELECT name FROM lists WHERE id = ?', id)?.name ?? 'a deleted list');
   return part(`${inside ? 'In' : 'Not in'} ${either(names)}`, `t.id ${inside ? '' : 'NOT '}IN (SELECT title_id FROM list_items WHERE list_id IN (${marks(xs)}))`, xs);
+}
+/** The titles on the chosen services. Used both to filter and to order. */
+const ON_SERVICES = (xs: number[]) => `kind = ? AND country = ? AND service IN (${marks(xs)})`;
+function servicePart(r: Rules): Part {
+  const names = r.services.map((s) => serviceName(r.kind, r.serviceCountry, s));
+  return part(`Popular on ${either(names)} in ${named('country', r.serviceCountry)}`, `t.id IN (SELECT title_id FROM streaming_titles WHERE ${ON_SERVICES(r.services)})`, [r.kind, r.serviceCountry, ...r.services]);
 }
 function flagPart(field: (typeof FLAGS)[number], yes: boolean, userId: number): Part {
   const not = yes ? '' : 'NOT ';
@@ -135,6 +143,7 @@ export function describe(r: Rules, userId: number): (Part | Branch)[] {
   num('votes', r.votesMin, r.votesMax);
   num('runtime', r.runtimeMin, r.runtimeMax);
   if (r.ended != null) out.push(flagPart('ended', r.ended, userId));
+  if (r.services.length) out.push(servicePart(r));
   if (r.titleHas?.trim()) out.push(titlePart(true, r.titleHas));
   if (r.titleNot?.trim()) out.push(titlePart(false, r.titleNot));
   if (r.fromLists.length) out.push(listPart(r.fromLists, true));
@@ -174,16 +183,19 @@ export function explain(r: Rules, userId: number, titleId: number): Reason[] {
   return describe(r, userId).map(one);
 }
 
-export function order(r: Pick<Rules, 'sort' | 'ascending'>) {
-  if (r.sort === 'random') return 'random()';
+function order(r: Rules): { by: string; params: unknown[] } {
+  if (r.sort === 'random') return { by: 'random()', params: [] };
   const dir = r.ascending ? 'ASC' : 'DESC';
-  const col = { trend: 't.trend', weighted: 't.weighted', votes: 't.votes', rating: 't.rating', year: 't.year', title: 't.title COLLATE NOCASE', runtime: 't.runtime' }[r.sort];
-  return `${col} ${dir} NULLS LAST, t.votes DESC, t.id`;
+  if (r.sort === 'streaming' && r.services.length) {
+    return { by: `(SELECT min(rank) FROM streaming_titles x WHERE x.title_id = t.id AND ${ON_SERVICES(r.services)}) ${r.ascending ? 'DESC' : 'ASC'} NULLS LAST, t.votes DESC, t.id`, params: [r.kind, r.serviceCountry, ...r.services] };
+  }
+  const col = { streaming: 't.trend', trend: 't.trend', weighted: 't.weighted', votes: 't.votes', rating: 't.rating', year: 't.year', title: 't.title COLLATE NOCASE', runtime: 't.runtime' }[r.sort];
+  return { by: `${col} ${dir} NULLS LAST, t.votes DESC, t.id`, params: [] };
 }
 
 export function evaluate(r: Rules, userId: number, limit = r.limit, offset = 0): Title[] {
-  const { where, params } = compile(r, userId);
-  return all<Title>(`SELECT t.* FROM titles t WHERE ${where} ORDER BY ${order(r)} LIMIT ? OFFSET ?`, ...params, limit, offset);
+  const { where, params } = compile(r, userId), o = order(r);
+  return all<Title>(`SELECT t.* FROM titles t WHERE ${where} ORDER BY ${o.by} LIMIT ? OFFSET ?`, ...params, ...o.params, limit, offset);
 }
 export function countMatches(r: Rules, userId: number): number {
   const { where, params } = compile(r, userId);
@@ -266,6 +278,7 @@ export async function refreshList(l: List): Promise<number> {
     if (l.mode === 'smart') {
       const r = Rules.parse(JSON.parse(l.rules!));
       checkReferences(r, { id: l.user_id }, l.id);
+      await ensureStreaming(r);
       replaceItems(l.id, evaluate(r, l.user_id).map((t) => t.id));
     } else if (l.mode === 'remote') {
       const rows = parseRemote(await fetchUserUrl(l.url!), l.kind).slice(0, 10_000);
