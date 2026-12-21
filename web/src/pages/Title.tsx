@@ -7,7 +7,7 @@ import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Str
 
 export function TitlePage({ user }: { user: User }) {
   const { id } = useParams();
-  const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`) });
+  const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`), refetchInterval: (x) => ((x.state.data as any)?.refreshing ? 1500 : false) });
   return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} user={user} />}</Load>;
 }
 const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));
@@ -47,14 +47,16 @@ function Detail({ t, user }: { t: any; user: User }) {
     <div className="below" style={{ gridColumn: 2 }}>
       <div className="row"><div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} className={s.rating >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={s.rating === n} onClick={() => state.mutate({ rating: s.rating === n ? null : n })}><i /></button>)}</div><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
       {x?.tagline && <p className="tagline">{x.tagline}</p>}
-      {t.overview ? <p className="overview">{t.overview}</p> : waiting ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
+      {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
       <div className="facts small">{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.map((l: any) => <Link key={l.id} to={`/lists/${l.id}`}>{l.name}</Link>)}{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb</a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB</a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB</a>}</div>
       {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
       {waiting && <Bones label="Loading the cast and details"><AboutBones /></Bones>}
       {x && <About x={x} show={t.kind === 'show'} />}
       {t.kind === 'show' && <section style={{ marginTop: 26 }}>
-        <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
-        {eps.length ? <Seasons eps={eps} /> : <Empty title="No episodes found" text="None of the episode sources know this show yet. Update to look again." />}
+        <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending || t.refreshing} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
+        {eps.length ? <Seasons eps={eps} /> : t.refreshing || reload.isPending ? <Bones label="Loading the episodes" className="lines">{Array.from({ length: 4 }, (_, i) => <Bone key={i} h={50} r={10} />)}</Bones>
+          : t.problem ? <Empty title="The episodes could not be loaded" text={`${t.problem}. Update to try again.`} />
+          : <Empty title="No episodes found" text="None of the episode sources know this show yet. Update to look again." />}
       </section>}
       {t.plays.length > 0 && <section><h2 style={{ marginBottom: 10 }}>Viewings</h2><Plays plays={t.plays} /></section>}
     </div>

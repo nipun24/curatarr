@@ -129,7 +129,13 @@ function once<T>(id: number, fn: () => Promise<T>): Promise<T> {
   inflight.set(id, p);
   return p;
 }
-export const refreshShowOnce = (t: Title) => once(t.id, () => refreshShow(t));
+/** Why the last attempt failed, for the title page. Kept in memory, as the next attempt replaces it. */
+const problems = new Map<number, string>();
+export const refreshState = (id: number) => ({ refreshing: inflight.has(id), problem: problems.get(id) ?? null });
+export const refreshShowOnce = (t: Title) => once(t.id, async () => {
+  try { const source = await refreshShow(t); problems.delete(t.id); return source; } catch (e) { problems.set(t.id, errText(e)); throw e; }
+});
+export const refreshMovieOnce = (t: Title) => once(t.id, () => refreshMovie(t));
 
 export async function refreshMovie(t: Title) {
   const errors: string[] = [];

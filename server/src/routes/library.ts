@@ -8,7 +8,7 @@ import { all, get, now, tx } from '../db.ts';
 import { checkReferences, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
-import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshShowOnce } from '../metadata.ts';
+import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
 import { plexLink } from '../plex.ts';
 import { publicTitle, resolveTitle, search, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
@@ -100,16 +100,18 @@ export default async function (app: FastifyInstance) {
   app.get('/titles/:id', async (req) => {
     const uid = req.user!.id;
     let t = getTitle(idOf(req.params));
-    const stale = !t.meta_refreshed_at || Date.now() - Date.parse(t.meta_refreshed_at) > 7 * 86400_000;
+    const empty = t.kind === 'show' && !get('SELECT 1 FROM episodes WHERE title_id = ?', t.id);
+    // A show without episodes may have met a source that was down, so it is not left alone for a week.
+    const stale = !t.meta_refreshed_at || Date.now() - Date.parse(t.meta_refreshed_at) > (empty ? 600_000 : 7 * 86400_000);
     if (stale && (t.kind === 'show' || canDescribeMovies())) {
-      const work = (t.kind === 'show' ? refreshShowOnce(t) : refreshMovie(t)).catch(() => {});
-      // Wait a moment for a first visit. A slow source must not hold up the page.
+      const work = (t.kind === 'show' ? refreshShowOnce(t) : refreshMovieOnce(t)).catch(() => {});
+      // Wait a moment for a first visit. A slow source must not hold up the page, which asks again while `refreshing` is true.
       await Promise.race([work, new Promise((r) => setTimeout(r, t.meta_refreshed_at ? 0 : 4000))]);
       t = getTitle(t.id);
     }
     const episodes = t.kind === 'show' ? all<track.Episode & { last: string | null }>('SELECT e.*, (SELECT max(watched_at) FROM plays p WHERE p.user_id = ? AND p.title_id = e.title_id AND p.episode_id = e.id) last FROM episodes e WHERE e.title_id = ? ORDER BY e.season, e.number', uid, t.id) : [];
     return {
-      ...publicTitle(t), state: track.userState(uid, t.id),
+      ...publicTitle(t), ...refreshState(t.id), state: track.userState(uid, t.id),
       episodes: episodes.map((e) => ({ ...track.publicEpisode(e), watchedAt: e.last })),
       plays: all('SELECT id, watched_at watchedAt, source FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS NULL ORDER BY watched_at DESC', uid, t.id),
       library: all('SELECT i.id, i.name, l.has_file hasFile, l.monitored FROM arr_library l JOIN arr_instances i ON i.id = l.instance_id WHERE l.title_id = ?', t.id),

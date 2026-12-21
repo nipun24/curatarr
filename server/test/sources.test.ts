@@ -27,9 +27,11 @@ const tmdb = await mock((r) => {
   return undefined;
 });
 let token = 'one', tvdbDown = false;
-const tvdb = await mock((r) => {
+let hold: Promise<void> | undefined;
+const tvdb = await mock(async (r) => {
   if (r.url === '/login') { const b = JSON.parse(r.body); return b.apikey === 'vk' && b.pin === '12' ? { body: { data: { token } } } : { status: 401, body: {} }; }
   if (r.headers.authorization !== `Bearer ${token}`) return { status: 401, body: {} };
+  await hold;
   if (tvdbDown) return { status: 500, body: {} };
   if (r.url.startsWith('/search/remoteid/tt0903747')) return { body: { data: [{ movie: { id: 1 } }, { series: { id: 81189 } }] } };
   if (r.url.startsWith('/series/555/extended')) return { body: { data: { id: 555, firstAired: '2005-03-24', remoteIds: [] } } };
@@ -205,4 +207,30 @@ test('details that could not be fetched say why, and come back by themselves', a
   expect(await get()).toEqual({ problem: null, scores: { tomatoes: null, metacritic: null } });
   t.run('UPDATE titles SET tmdb_id = 194 WHERE id = ?', wall.id);
   expect((await get()).cast).toEqual([]);
+});
+
+test('a show whose episodes are slow says so, and has them on a later look', async () => {
+  const show = row('tt0903747'), get = async () => (await c.get(`titles/${show.id}`)).json;
+  await c.put('settings/tvdb', { apiKey: 'vk', pin: '12' });
+  await t.idle();
+  const clear = () => { t.run('DELETE FROM plays WHERE title_id = ?', show.id); t.run('DELETE FROM episodes WHERE title_id = ?', show.id); t.run("UPDATE titles SET meta_refreshed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-11 minutes'), meta_source = 'TVDB' WHERE id = ?", show.id); };
+  const settled = async () => { for (;;) { const x = await get(); if (!x.refreshing) return x; await new Promise((r) => setTimeout(r, 20)); } };
+  tvdbDown = false;
+  let go = () => {};
+  hold = new Promise((r) => { go = r; });
+  clear();
+  expect(await get()).toMatchObject({ refreshing: true, episodes: [] });
+  expect(await get()).toMatchObject({ refreshing: true });
+  go(); hold = undefined;
+  const done = await settled();
+  expect(done.episodes.length).toBeGreaterThan(0);
+  expect(done.problem).toBeNull();
+  // A source that is down is named, and asked again after ten minutes rather than a week.
+  tvdbDown = true; clear();
+  await get();
+  expect(await settled()).toMatchObject({ episodes: [], problem: expect.stringMatching(/answered 500/) });
+  tvdbDown = false; clear();
+  await get();
+  expect(await settled()).toMatchObject({ problem: null });
+  expect((await get()).episodes.length).toBeGreaterThan(0);
 });
