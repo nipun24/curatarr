@@ -2,12 +2,22 @@
 
 Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One container, one data folder.
 
+![Home, with the next episode of each show](docs/screenshots/home.jpg)
+
 - **Track** what you watch by hand, from Plex, or through an API.
 - **Build lists** from rules: genre, year, rating, votes, language, country, runtime, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
 - **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
 - **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
 - **Look back** with a day-by-day viewing history, and your top genres and shows.
 - **Sign in** with a password or any OpenID Connect provider. Several users, each with their own history.
+- **See it all on one page**: ratings, cast, trailer and episodes, with a button that opens the title in Plex.
+- **Keep it safe** with daily backups that you can restore from Settings.
+
+| Lists from rules | Statistics |
+| --- | --- |
+| ![Editing a list, with the titles that fit beside its rules](docs/screenshots/list.jpg) | ![A year of viewings by day, and the top genres and shows](docs/screenshots/statistics.jpg) |
+
+The pictures show sample data. With a TMDB key, real posters take the place of the plain ones.
 
 ## Deploy
 
@@ -65,7 +75,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag | What you get |
 | --- | --- |
 | `latest` | The newest build of the main branch |
-| `1.0.0`, `1.0` | A fixed release |
+| `1.1.0`, `1.1` | A fixed release |
 | `sha-…` | One exact build, to go back to |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
@@ -144,7 +154,11 @@ Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` w
 
 **Back up.** A compact backup is written to `/config/backups` every day, and seven are kept. Copy that folder and `/config/secret.key` somewhere else.
 
-**Restore.** Stop the container, delete `curatarr.db-wal` and `curatarr.db-shm`, put the backup in place as `/config/curatarr.db`, and start it. The catalogue refills itself.
+**Restore.** Under Settings, System, choose **Restore** next to a backup, or **Restore from a file**. Curatarr shows what is inside before it replaces anything, and backs up what is there now first. Afterwards you sign in with a username and password from the backup, and the catalogue refills itself.
+
+On a new server, create any administrator, then restore from a file. Put your old `secret.key` in `/config` before the first start, or set the same `SECRET_KEY`. Without it, everything comes back except saved API keys and connections, which you enter again.
+
+If Curatarr does not start, restore by hand: stop the container, delete `curatarr.db-wal` and `curatarr.db-shm`, put the backup in place as `/config/curatarr.db`, and start it.
 
 **Upgrade.** See [Update](#update).
 

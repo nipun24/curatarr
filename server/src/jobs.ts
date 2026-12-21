@@ -1,3 +1,4 @@
+import { config } from './config.ts';
 import { all, get, now, run } from './db.ts';
 import { errText, log } from './log.ts';
 
@@ -82,11 +83,16 @@ export function startJobs() {
   pump();
   timer = setInterval(tick, 60_000);
 }
-export async function stopJobs(graceMs = 8000) {
+/** Waits for running jobs to end. False if some are still going. */
+export async function stopJobs(graceMs = 8000): Promise<boolean> {
   stopping = true;
   clearInterval(timer);
   const until = Date.now() + graceMs;
   while (active.size && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  return !active.size;
+}
+export function resumeJobs() {
+  if (config.backgroundJobs) startJobs(); else { stopping = false; pump(); }
 }
 
 export const schedules = () => [...defs].filter(([, d]) => d.everyMinutes).map(([type, d]) => ({

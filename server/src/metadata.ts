@@ -121,6 +121,7 @@ export async function refreshShow(t: Title): Promise<string> {
 }
 
 const inflight = new Map<number, Promise<unknown>>();
+export const lookupsBusy = () => inflight.size > 0;
 /** Shares one fetch between callers asking for the same thing at once. */
 function once<T>(id: number, fn: () => Promise<T>): Promise<T> {
   const cur = inflight.get(id);

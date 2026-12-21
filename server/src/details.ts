@@ -65,6 +65,7 @@ export function plexScores(m: any): Scores {
 }
 
 const inflight = new Map<number, Promise<void>>();
+export const detailsBusy = () => inflight.size > 0;
 
 /** Cast, crew and scores. Fetched when somebody opens a title, and kept so that they stay if a source goes away. */
 export async function details(t: Title) {

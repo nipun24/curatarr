@@ -15,6 +15,7 @@ import { enqueue, isScheduled, publicJob, schedules, type Job } from '../jobs.ts
 import { errText } from '../log.ts';
 import { discover } from '../oidc.ts';
 import { checkPin, missedPlays, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
+import { applyRestore, cancelRestore, checkBackup } from '../restore.ts';
 import { getSettings, saveSettings } from '../settings.ts';
 import { testTmdb, testTvdb } from '../sources.ts';
 import { idOf, parse } from './util.ts';
@@ -73,6 +74,15 @@ export default async function (app: FastifyInstance) {
     version: config.version, dataDir: config.dataDir, titles: get<{ n: number }>('SELECT count(*) n FROM titles')!.n, users: get<{ n: number }>('SELECT count(*) n FROM users')!.n,
     databaseBytes: fs.statSync(path.join(config.dataDir, 'curatarr.db')).size, backups: listBackups(),
   }));
+  // Restoring takes two steps: look inside a backup, then replace everything with it.
+  app.post('/restore/check', admin, async (req) => {
+    if (!req.isMultipart()) return checkBackup(parse(z.object({ name: z.string().max(100) }), req.body));
+    const f = await req.file({ limits: { fileSize: 4 * 1024 ** 3 }, throwFileSizeLimit: false });
+    if (!f) throw new AppError(400, 'Choose a backup file');
+    return checkBackup({ stream: f.file });
+  });
+  app.post('/restore/apply', admin, async (req) => applyRestore(parse(z.object({ id: z.string().max(40) }), req.body).id));
+  app.delete('/restore', admin, async () => { cancelRestore(); return { ok: true }; });
   app.get('/backups/:name', admin, async (req, reply) => {
     const hit = listBackups().find((b) => b.name === (req.params as any).name);
     if (!hit) throw new AppError(404, 'That backup does not exist');

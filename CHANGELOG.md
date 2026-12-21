@@ -1,7 +1,8 @@
 # Changes
 
-## Unreleased
+## 1.1.0
 
+- Restore a backup from Settings, from the list or from a file. It shows what is inside first, and backs up what it replaces.
 - Title pages show the cast, director or creator, writers, release date, age rating, studio or network, tagline and trailer.
 - Rotten Tomatoes and Metacritic scores, when Radarr or Plex is connected.
 - Placeholders while a title's details load.

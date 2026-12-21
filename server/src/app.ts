@@ -12,6 +12,7 @@ import { config } from './config.ts';
 import { get } from './db.ts';
 import { errText, log } from './log.ts';
 import { HttpError } from './net.ts';
+import { traffic } from './restore.ts';
 import authRoutes from './routes/auth.ts';
 import libraryRoutes from './routes/library.ts';
 import listRoutes from './routes/lists.ts';
@@ -32,6 +33,13 @@ export async function buildApp() {
   await app.register(rateLimit, { global: true, max: 1200, timeWindow: '1 minute' });
   await app.register(multipart, { limits: { fileSize: 150 * 1024 * 1024, files: 1, fields: 20, fieldSize: 2 * 1024 * 1024 } });
 
+  // While a backup is being restored, only pages and the health check are answered.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!/^\/(api|feeds)\//.test(req.url)) return;
+    if (traffic.closed) return reply.code(503).header('Retry-After', '10').send({ error: 'A backup is being restored. Try again in a moment.' });
+    traffic.open++;
+    reply.raw.once('close', () => { traffic.open--; });
+  });
   app.decorateRequest('user', null);
   app.decorateRequest('viaApiKey', false);
   app.addHook('onRequest', async (req, reply) => {

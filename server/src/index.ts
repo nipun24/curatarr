@@ -4,11 +4,13 @@ import { loadKey } from './crypto.ts';
 import { db, initDb } from './db.ts';
 import { startJobs, stopJobs } from './jobs.ts';
 import { errText, log } from './log.ts';
+import { recoverRestore } from './restore.ts';
 import { registerJobs } from './tasks.ts';
 
 try {
   ensureDirs();
   loadKey();
+  recoverRestore();
   initDb();
   registerJobs();
   const app = await buildApp();

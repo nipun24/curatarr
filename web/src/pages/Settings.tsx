@@ -137,11 +137,40 @@ function ServicesForm({ d }: { d: any }) {
     <Form onSubmit={() => tvdb.mutate(v)} busy={tvdb.isPending}><h2>TVDB</h2><p className="soft">Episodes, numbered the same way as in Sonarr. Get a key on the {link('https://thetvdb.com/api-information', 'TVDB API page')}.</p><div className="two"><Field label="API key" hint={d.tvdb.hasApiKey ? saved(() => tvdb.mutate({ apiKey: '' })) : undefined}><input type="password" required autoComplete="off" value={v.apiKey} onChange={(e) => setV({ apiKey: e.target.value })} /></Field><Field label="Subscriber PIN" hint="Only if your key needs one."><input type="password" autoComplete="off" value={v.pin} onChange={(e) => setV({ pin: e.target.value })} /></Field></div></Form>
     <Form onSubmit={() => trakt.mutate()} busy={trakt.isPending}><h2>Trakt</h2><p className="soft">Lets users copy their account with a sign-in, not a file. Create an app on Trakt with the redirect address urn:ietf:wg:oauth:2.0:oob.</p><div className="two"><Field label="Client ID"><input value={t.clientId} onChange={(e) => set({ clientId: e.target.value })} /></Field><Field label="Client secret" hint={d.trakt.hasClientSecret ? 'Leave empty to keep the saved secret.' : undefined}><input type="password" autoComplete="off" value={t.clientSecret} onChange={(e) => set({ clientSecret: e.target.value })} /></Field></div></Form></>;
 }
+/** Shows what is inside a backup before anything is replaced. */
+function RestoreDialog({ from, onClose }: { from: { name: string } | File; onClose: () => void }) {
+  const [c, setC] = useState<any>(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let off = false;
+    let body: object = from;
+    if (from instanceof File) { body = new FormData(); (body as FormData).append('file', from); }
+    // Started a moment later, so a dialog that closes at once asks for nothing.
+    const start = setTimeout(() => api('restore/check', 'POST', body).then((r) => { if (off) void del('restore').catch(() => {}); else setC(r); }, (e) => { if (!off) setError(e.message); }));
+    return () => { off = true; clearTimeout(start); };
+  }, []);
+  const close = () => { if (busy) return; if (c) void del('restore').catch(() => {}); onClose(); };
+  const go = async () => {
+    setBusy(true); setError('');
+    // Everyone is signed out by this, so the page starts afresh.
+    try { await post('restore/apply', { id: c.id }); location.assign('/'); } catch (e) { setBusy(false); setC(undefined); setError((e as Error).message); }
+  };
+  return <Dialog title="Restore a backup" onClose={close}>
+    {error ? <><p className="bad" role="alert">{error}</p><div><button className="btn" onClick={close}>Close</button></div></>
+      : !c ? <p className="soft" role="status">{from instanceof File ? 'Uploading and checking the file…' : 'Checking the backup…'}</p>
+      : <><p>This backup holds <b>{num(c.plays)} viewings</b> of {num(c.titles)} titles and {num(c.lists)} {c.lists === 1 ? 'list' : 'lists'}, for {c.users.map((u: any) => u.name).join(', ')}.{c.lastPlay && ` The latest viewing is from ${fmtDate(c.lastPlay)}.`}</p>
+        <p className="soft">It replaces everything here: users, history, lists and settings. What is here now is backed up first. Everyone is signed out, and you sign in with a username and password from the backup. The rest of the catalogue then refills by itself, which takes a few minutes.</p>
+        {c.credentialsLost && <p className="bad">This backup was made with a different secret key. You will have to enter API keys and connect Plex, Sonarr and Radarr again.</p>}
+        <div className="row"><button className="btn danger" disabled={busy} onClick={() => void go()}>{busy ? 'Restoring…' : 'Replace everything'}</button><button className="btn" disabled={busy} onClick={close}>Cancel</button></div></>}
+  </Dialog>;
+}
 function System() {
+  const [restore, setRestore] = useState<{ name: string } | File>();
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api('jobs'), refetchInterval: 3000 }), sys = useQuery({ queryKey: ['system'], queryFn: () => api('system') }), cfg = useSettings();
   const run = useAct((t: string) => post(`jobs/${t}/run`)), keep = useAct((n: number) => put('settings/backups', { keep: n }), 'Saved');
   const every = (m: number) => (m >= 1440 ? 'daily' : m >= 60 ? `every ${m / 60 === 1 ? 'hour' : `${m / 60} hours`}` : `every ${m} minutes`);
   return <><div className="panel stack"><h2>Scheduled work</h2><Load q={jobs}>{(d) => <div className="rows">{d.schedules.map((s: any) => { const busy = s.last?.status === 'running' || s.last?.status === 'queued'; return <div key={s.type}><div className="grow"><b>{s.label}</b> <span className="small soft">{every(s.everyMinutes)}</span><p className={`small ${s.last?.status === 'failed' ? 'bad' : 'soft'}`}>{!s.enabled ? 'Not set up' : busy ? s.last.message ?? 'Starting' : s.last?.status === 'failed' ? s.last.error : s.last ? `Finished ${fmtAgo(s.last.finishedAt)}` : 'Not run yet'}{s.last?.result?.warnings?.map((w: string) => <span key={w} className="bad"><br />{w}</span>)}</p></div><button className="btn" disabled={busy || !s.enabled} onClick={() => run.mutate(s.type)}>{busy ? 'Running' : 'Run now'}</button></div>; })}</div>}</Load></div>
-    <Load q={sys}>{(d) => <><div className="panel stack"><h2>Backups</h2><p className="soft">Each one holds all users, history, lists and settings. Also keep a copy of secret.key, or your SECRET_KEY, as saved credentials cannot be read without it.</p>{d.backups.length > 0 && <div className="rows">{d.backups.map((b: any) => <div key={b.name}><span className="grow num">{new Date(b.createdAt).toLocaleString()}</span><span className="small soft">{bytes(b.size)}</span><a className="btn quiet" href={`/api/v1/backups/${b.name}`}>Download</a></div>)}</div>}{cfg.data && <label className="row small">Keep the last <input type="number" style={{ width: 80 }} min={1} max={365} defaultValue={cfg.data.backups.keep} onBlur={(e) => Number(e.target.value) !== cfg.data.backups.keep && keep.mutate(Number(e.target.value))} /> backups</label>}</div>
+    <Load q={sys}>{(d) => <><div className="panel stack"><h2>Backups</h2><p className="soft">Each one holds all users, history, lists and settings. Also keep a copy of secret.key, or your SECRET_KEY, as saved credentials cannot be read without it.</p>{d.backups.length > 0 && <div className="rows">{d.backups.map((b: any) => <div key={b.name} style={{ flexWrap: 'wrap' }}><span className="grow num" style={{ flexBasis: 150 }}>{new Date(b.createdAt).toLocaleString()}</span><span className="small soft">{bytes(b.size)}</span><a className="btn quiet" href={`/api/v1/backups/${b.name}`}>Download</a><button className="btn quiet" onClick={() => setRestore({ name: b.name })}>Restore</button></div>)}</div>}{cfg.data && <label className="row small">Keep the last <input type="number" style={{ width: 80 }} min={1} max={365} defaultValue={cfg.data.backups.keep} onBlur={(e) => Number(e.target.value) !== cfg.data.backups.keep && keep.mutate(Number(e.target.value))} /> backups</label>}
+        <div><label className="btn pick">Restore from a file<input type="file" accept=".db" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setRestore(f); }} /></label></div></div>
+      {restore && <RestoreDialog from={restore} onClose={() => setRestore(undefined)} />}
       <p className="small soft num">Curatarr {d.version}. {num(d.titles)} titles in a {bytes(d.databaseBytes)} database at {d.dataDir}. Catalogue data courtesy of IMDb (imdb.com), used with permission. <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer"><img src="/tmdb.svg" alt="TMDB" style={{ height: 14, verticalAlign: '-2px' }} /></a> This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata provided by <a href="https://thetvdb.com" target="_blank" rel="noreferrer">TheTVDB</a>. Please consider adding missing information or subscribing. Backup episode data from TVmaze.</p></>}</Load></>;
 }
