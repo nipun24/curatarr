@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Home shows every suggestion made for you, nine across: about 60, plus every show left halfway. Home scrolls again.
+- “Seen it?” suggestions are recent movies that fit your taste, on your watchlist or not. Being on the watchlist no longer puts a movie first.
+- History shows posters by month, with the date and episode number. An evening of one show's episodes is one poster, and its ✕ removes them all.
+
 ## 1.3.0
 
 - Home fits on one screen: the search, the next three episodes, and one grid of suggestions sized to the window.

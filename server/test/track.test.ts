@@ -67,13 +67,16 @@ test('new releases come first when TMDB says they are popular, and nothing break
 
 test('a movie takes one request, and its time can be changed or taken back', async () => {
   const dune = id('tt1160419');
-  await c.put(`titles/${dune}/state`, { watchlist: true });
   const seen = async () => (await c.get('home')).json.picks.filter((p: any) => p.from === 'seen');
-  expect((await seen())[0].title).toBe('Dune'); // planned to watch
+  // Planning to watch a movie does not stop it being asked about: it may have been seen meanwhile.
+  const recent = (await seen())[0];
+  await c.put(`titles/${recent.id}/state`, { watchlist: true });
+  expect((await seen()).map((x: any) => x.id)).toContain(recent.id);
+  await c.put(`titles/${recent.id}/state`, { watchlist: false });
   const r = (await c.post(`titles/${dune}/track`)).json;
   expect(r).toMatchObject({ playId: expect.any(Number), episode: null });
   expect((await seen()).map((x: any) => x.id)).not.toContain(dune);
-  // Turned down, it leaves the grid even though it is on the watchlist.
+  // Turned down, it leaves the grid.
   const her = (await seen())[0];
   await c.put(`titles/${her.id}/rejected`, { rejected: true });
   expect((await seen()).map((x: any) => x.id)).not.toContain(her.id);

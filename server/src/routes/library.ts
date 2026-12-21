@@ -13,7 +13,7 @@ import { plexLink } from '../plex.ts';
 import { searchBest } from '../search.ts';
 import { publicTitle, resolveTitle, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
-import { keepFresh, reject, suggested } from '../suggest.ts';
+import { keepFresh, reject, SIZE, suggested } from '../suggest.ts';
 import { choices, ensureStreaming } from '../streaming.ts';
 import * as track from '../tracking.ts';
 import { idOf, parse } from './util.ts';
@@ -42,13 +42,13 @@ const upNext = (uid: number, titleId: number) => {
   const e = track.nextEpisode(uid, titleId);
   return { next: e ? track.publicEpisode(e) : null, known: !!e || !!get('SELECT 1 FROM episodes WHERE title_id = ?', titleId) };
 };
-/** Movies this person may have just seen: a few they planned to watch, then what is talked about now. */
+/** Movies this person may have seen: what is talked about now that fits their taste, on the watchlist or not. */
 function maybeSeen(uid: number, limit: number): Title[] {
-  const planned = all<Title>(`SELECT t.* FROM user_titles u JOIN titles t ON t.id = u.title_id WHERE u.user_id = ? AND u.watchlisted_at IS NOT NULL AND t.kind = 'movie' AND t.votes > 0
-    AND NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = u.user_id AND p.title_id = t.id) ORDER BY u.watchlisted_at DESC LIMIT ?`, uid, Math.ceil(limit / 3));
-  const near = suggested(uid, 'seen', limit).filter((t) => !planned.some((p) => p.id === t.id));
+  const near = suggested(uid, 'seen', limit);
+  if (near.length) return near;
+  // Before the first suggestions are made, or with them turned off: the year's movies, by how much they are talked about.
   const no = new Set(all<{ title_id: number }>('SELECT title_id FROM rejected_titles WHERE user_id = ?', uid).map((r) => r.title_id));
-  return [...planned, ...(near.length ? near : evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideWatchlisted: true, hideDropped: true, lastYears: 1 }), uid, limit + no.size))].filter((t) => !no.has(t.id)).slice(0, limit);
+  return evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideDropped: true, lastYears: 1 }), uid, limit + no.size).filter((t) => !no.has(t.id)).slice(0, limit);
 }
 
 const code = (s: number, n: number) => `S${String(s).padStart(2, '0')}E${String(n).padStart(2, '0')}`;
@@ -133,8 +133,8 @@ export default async function (app: FastifyInstance) {
     const { current, left, total } = inProgress(uid);
     const ready = catalogReady(), choosing = ready && keepFresh(uid);
     const sources: [string, (Title & { reason?: string })[]][] = [
-      ['left', left.slice(0, 3).map((s) => ({ ...getTitle(s.title_id), reason: `Left at ${code(s.episode.season, s.episode.number)}` }))],
-      ['show', suggested(uid, 'show', 6)], ['movie', suggested(uid, 'movie', 12)], ['seen', maybeSeen(uid, 9).map((t) => ({ ...t, reason: 'Seen it? Track it' }))],
+      ['left', left.map((s) => ({ ...getTitle(s.title_id), reason: `Left at ${code(s.episode.season, s.episode.number)}` }))],
+      ['show', suggested(uid, 'show', SIZE.show)], ['movie', suggested(uid, 'movie', SIZE.movie)], ['seen', maybeSeen(uid, SIZE.seen).map((t) => ({ ...t, reason: 'Seen it? Track it' }))],
     ];
     return {
       next: current.slice(0, 3).map((s) => ({ title: decorate(uid, [getTitle(s.title_id)])[0], episode: track.publicEpisode(s.episode), strip: track.episodeStrip(uid, s.title_id), aired: s.aired, watched: s.watched })),

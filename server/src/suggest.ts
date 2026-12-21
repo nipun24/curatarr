@@ -17,7 +17,7 @@ const LOOKUPS = 40; // questions to TMDB for one person in one run
 const KEEP = 7 * DAY; // how long an answer from TMDB is used
 const TYPES: Record<Kind, string[]> = { movie: ['movie', 'tvMovie'], show: ['tvSeries', 'tvMiniSeries'] };
 type Shelf = 'show' | 'movie' | 'seen';
-const SIZE: Record<Shelf, number> = { show: 12, movie: 24, seen: 24 };
+export const SIZE: Record<Shelf, number> = { show: 12, movie: 24, seen: 24 };
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const split = (s: string) => s.split('|').filter(Boolean);
 
@@ -132,7 +132,9 @@ export function choose(uid: number, seen: Opinion[], base: Usual): Record<Shelf,
   const taste = tasteOf(seen, base), year = new Date().getUTCFullYear();
   // Anything somebody has an opinion on, or has put on a list of their own, is no discovery.
   const known = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
-  const fits = (t: Title | undefined, kind: Kind, votes: number): t is Title => !!t && !known.has(t.id) && t.kind === kind && TYPES[kind].includes(t.type) && t.votes >= votes && (t.rating ?? 0) >= 5.5 && !!t.year && t.year <= year;
+  // A movie on the watchlist may have been seen meanwhile, so the "seen it?" shelf looks at those too.
+  const handled = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (dropped_at IS NOT NULL OR rating IS NOT NULL OR followed_at IS NOT NULL) UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
+  const fits = (t: Title | undefined, kind: Kind, votes: number, skip = known): t is Title => !!t && !skip.has(t.id) && t.kind === kind && TYPES[kind].includes(t.type) && t.votes >= votes && (t.rating ?? 0) >= 5.5 && !!t.year && t.year <= year;
   const discover = (kind: Kind) => {
     const from = new Map<number, { sum: number; best: number; by: Opinion }>();
     for (const s of seedsOf(seen, kind)) {
@@ -152,9 +154,9 @@ export function choose(uid: number, seen: Opinion[], base: Usual): Record<Shelf,
     });
     return varied(rows, SIZE[kind]);
   };
-  const movie = discover('movie'), shown = new Set(movie.slice(0, 12).map((p) => p.title.id));
+  const movie = discover('movie'), shown = new Set(movie.map((p) => p.title.id));
   // Not a discovery but a memory aid: what is talked about, closest to this taste first.
-  const talked = all<Title>("SELECT * FROM titles WHERE kind = 'movie' AND trend > 0 ORDER BY trend DESC LIMIT 400").filter((t) => fits(t, 'movie', 500) && t.year! >= year - 2 && !shown.has(t.id)).slice(0, 80);
+  const talked = all<Title>("SELECT * FROM titles WHERE kind = 'movie' AND trend > 0 ORDER BY trend DESC LIMIT 400").filter((t) => fits(t, 'movie', 500, handled) && t.year! >= year - 2 && !shown.has(t.id)).slice(0, 80);
   const seenShelf = talked.map((t, i): Pick_ => ({ title: t, score: 1.5 * (1 - i / talked.length) + taste.fit(t), reason: '' })).sort((a, b) => b.score - a.score).slice(0, SIZE.seen);
   return { show: discover('show'), movie, seen: seenShelf };
 }

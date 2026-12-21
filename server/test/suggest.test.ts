@@ -62,7 +62,7 @@ test('somebody who never rates gets titles that fit, without a TMDB key', async 
   expect(h.forYou[0].reason).toBe('You watch a lot of Sci-Fi');
   expect(names(h.start).filter((x: string) => Number(x.split(' ')[1]) % 2).length).toBeGreaterThanOrEqual(2); // the Sci-Fi series
   expect(names(h.forYou)).not.toContain('Space 1');
-  expect(new Set([...names(h.forYou), ...names(h.movies)]).size).toBe(h.forYou.length + h.movies.length); // no title twice
+  expect(new Set([...h.forYou, ...h.movies].map((x: any) => x.id)).size).toBe(h.forYou.length + h.movies.length); // no title twice
   expect(tmdb.seen.length).toBe(0);
 });
 
