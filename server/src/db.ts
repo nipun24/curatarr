@@ -6,7 +6,7 @@ export type Db = Database.Database;
 export let db: Db;
 
 /** Append only. Never edit a migration that has shipped. */
-export const migrations: string[] = [
+const migrations: string[] = [
   `
   CREATE TABLE users (
     id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL,
