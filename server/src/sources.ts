@@ -197,7 +197,7 @@ async function tvdb<T = any>(p: string, again = true): Promise<T> {
 }
 const tvdbIdOf = async (imdb: string): Promise<number | undefined> =>
   [(await unless404(tvdb(`/search/remoteid/${imdb}`)))?.data ?? []].flat().find((x: any) => x?.series?.id)?.series.id;
-export interface TvdbShow { id: number; status: string | null; overview: string | null; poster: string | null; episodes: any[] }
+interface TvdbShow { id: number; status: string | null; overview: string | null; poster: string | null; episodes: any[] }
 export async function tvdbShow(t: Title): Promise<TvdbShow | undefined> {
   const series = async (id: number) => (await unless404(tvdb(`/series/${id}/extended?meta=translations&short=true`)))?.data;
   let s = t.tvdb_id ? await series(t.tvdb_id) : undefined;

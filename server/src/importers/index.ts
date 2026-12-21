@@ -16,7 +16,7 @@ import { fetchTrakt } from './trakt.ts';
  * An import moves through these states: reading, ready (waiting for a decision), applying, done, undone.
  * Between reading and applying, the parsed entries and their matches wait in one file per import.
  */
-export interface ImportRow {
+interface ImportRow {
   id: number; user_id: number; name: string; source: string | null; status: 'reading' | 'ready' | 'applying' | 'done' | 'failed' | 'undone'; file: string | null;
   options: string; choices: string; summary: string | null; report: string | null; error: string | null; job_id: number | null; created_at: string; applied_at: string | null;
 }

@@ -15,13 +15,13 @@ export interface Ids { imdb?: string | null; tmdb?: number | null; tvdb?: number
 export const norm = (s: string) =>
   s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '') || s.trim().toLowerCase();
 
-export const cleanIds = (i: Ids): Ids => ({
+const cleanIds = (i: Ids): Ids => ({
   imdb: typeof i.imdb === 'string' && /^tt\d{5,}$/.test(i.imdb) ? i.imdb : undefined,
   tmdb: Number.isInteger(Number(i.tmdb)) && Number(i.tmdb) > 0 ? Number(i.tmdb) : undefined,
   tvdb: Number.isInteger(Number(i.tvdb)) && Number(i.tvdb) > 0 ? Number(i.tvdb) : undefined,
 });
 
-export function findByIds(kind: Kind, ids: Ids): Title | undefined {
+function findByIds(kind: Kind, ids: Ids): Title | undefined {
   return (
     (ids.imdb ? get<Title>('SELECT * FROM titles WHERE imdb_id = ? AND kind = ?', ids.imdb, kind) : undefined) ??
     (ids.tvdb && kind === 'show' ? get<Title>('SELECT * FROM titles WHERE tvdb_id = ? AND kind = ? ORDER BY votes DESC', ids.tvdb, kind) : undefined) ??
@@ -116,7 +116,7 @@ export const TRACKED = `(EXISTS (SELECT 1 FROM plays x WHERE x.title_id = t.id) 
   OR EXISTS (SELECT 1 FROM removed_plays x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM import_changes x WHERE x.title_id = t.id) OR EXISTS (SELECT 1 FROM rejected_titles x WHERE x.title_id = t.id))`;
 
 /** Moves everything that points at `from` onto `to`, then deletes `from`. */
-export function mergeTitle(d: Db, from: number, to: number) {
+function mergeTitle(d: Db, from: number, to: number) {
   d.transaction(() => {
     for (const e of d.prepare('SELECT * FROM episodes WHERE title_id = ?').all(from) as { id: number; season: number; number: number }[]) {
       const hit = d.prepare('SELECT id FROM episodes WHERE title_id = ? AND season = ? AND number = ?').get(to, e.season, e.number) as { id: number } | undefined;

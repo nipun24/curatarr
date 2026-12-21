@@ -6,7 +6,7 @@ import { describe, hasTmdb, tmdb } from './sources.ts';
 import type { Title } from './titles.ts';
 
 /** Out of a hundred. TMDB's own score is out of ten. */
-export interface Scores { tomatoes?: number; metacritic?: number }
+interface Scores { tomatoes?: number; metacritic?: number }
 interface About {
   tagline: string | null; released: string | null; tmdbRating: number | null; tmdbVotes: number;
   directors: string[]; creators: string[]; writers: string[]; companies: string[]; trailer: string | null;
@@ -59,7 +59,7 @@ async function fromRadarr(t: Title): Promise<Scores | undefined> {
 }
 
 /** Plex gives scores out of ten, and names the service in the picture that goes with them. */
-export function plexScores(m: any): Scores {
+function plexScores(m: any): Scores {
   const list: { image?: string; value?: number; type?: string }[] = [...(m?.Rating ?? []), { image: m?.ratingImage, value: m?.rating, type: 'critic' }];
   return { tomatoes: percent(Number(list.find((x) => x.type === 'critic' && x.image?.startsWith('rottentomatoes:') && x.value)?.value) * 10) };
 }

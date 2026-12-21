@@ -8,7 +8,7 @@ import { addPlay, DUPLICATE_HOURS, setState } from '../tracking.ts';
 import type { ImportItem, Parsed } from './parse.ts';
 
 export interface ImportOptions { ratingsAsWatched: boolean }
-export interface ImportReport {
+interface ImportReport {
   source: string; read: number; plays: number; duplicates: number; ratings: number; watchlist: number; shows: number; listItems: number;
   skippedCount: number; skipped: { title: string; reason: string; count: number }[];
 }
@@ -30,7 +30,7 @@ const isPlay = (i: ImportItem, parsed: Parsed, o: ImportOptions) =>
 const emptyReport = (p: Parsed): ImportReport => ({ source: p.source, read: p.items.length, plays: 0, duplicates: 0, ratings: 0, watchlist: 0, shows: 0, listItems: 0, skippedCount: 0, skipped: [] });
 
 /** Numbers each distinct title in the order it first appears, so that preview and import agree on the numbering. */
-function indexTitles(items: ImportItem[]) {
+function indexTitles() {
   const seen = new Map<string, number>();
   return { seen, of: (i: ImportItem) => { const k = keyOf(i); let n = seen.get(k); if (n === undefined) seen.set(k, (n = seen.size)); return n; } };
 }
@@ -73,7 +73,7 @@ async function findOnline(lost: [TitleGroup, ImportItem][], progress: (done: num
 
 /** Works out what an import would do. Only reads, so it can run while people use the app. */
 export async function previewImport(userId: number, parsed: Parsed, o: ImportOptions, progress: Progress = () => {}): Promise<{ report: ImportReport; groups: TitleGroup[] }> {
-  const r = emptyReport(parsed), skip = skipper(r), index = indexTitles(parsed.items), groups: TitleGroup[] = [], lost: [TitleGroup, ImportItem][] = [];
+  const r = emptyReport(parsed), skip = skipper(r), index = indexTitles(), groups: TitleGroup[] = [], lost: [TitleGroup, ImportItem][] = [];
   const planned = new Map<string, number[]>(); // plays this file would add, to spot repeats inside it
   const win = DUPLICATE_HOURS * 3600_000;
   for (const [n, i] of parsed.items.entries()) {
@@ -121,7 +121,7 @@ const readState = (userId: number, titleId: number): State | null => get<State>(
 
 /** Writes parsed items for one user, and records each change so it can be undone. Running the same import again adds nothing. */
 export async function applyImport(importId: number, userId: number, parsed: Parsed, o: ImportOptions, choices: Choices, groups: TitleGroup[], progress: Progress = () => {}): Promise<ImportReport> {
-  const r = emptyReport(parsed), skip = skipper(r), index = indexTitles(parsed.items);
+  const r = emptyReport(parsed), skip = skipper(r), index = indexTitles();
   for (const i of parsed.items) index.of(i); // number the titles before the items are reordered below
   const lists = new Map<string, number>(), titles = new Map<number, number | undefined>();
   const remembered = new Set(all<{ title_id: number }>("SELECT title_id FROM import_changes WHERE import_id = ? AND type = 'state'", importId).map((x) => x.title_id));

@@ -54,7 +54,7 @@ export async function syncAccounts(ownerUserId?: number) {
   }
 }
 
-export function guids(g: { id: string }[] | undefined): Ids {
+function guids(g: { id: string }[] | undefined): Ids {
   const ids: Ids = {};
   for (const { id } of g ?? []) {
     const [k, v] = id.split('://');
@@ -85,7 +85,7 @@ interface Item {
   type: string; title?: string; year?: number; ratingKey?: string; key?: string; Guid?: { id: string }[];
   grandparentTitle?: string; grandparentRatingKey?: string; grandparentKey?: string; parentIndex?: number; index?: number;
 }
-export async function resolvePlexItem(m: Item, cache: Cache = new Map()): Promise<{ title: Title; episodeId: number | null } | undefined> {
+async function resolvePlexItem(m: Item, cache: Cache = new Map()): Promise<{ title: Title; episodeId: number | null } | undefined> {
   if (m.type === 'movie') {
     const full = m.Guid ? m : await metadata(m.ratingKey ?? m.key, cache);
     const title = resolveTitle({ kind: 'movie', ids: guids(full?.Guid), title: m.title, year: m.year ?? full?.year });

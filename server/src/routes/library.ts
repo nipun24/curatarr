@@ -47,7 +47,26 @@ function maybeSeen(uid: number, limit: number): Title[] {
   const planned = all<Title>(`SELECT t.* FROM user_titles u JOIN titles t ON t.id = u.title_id WHERE u.user_id = ? AND u.watchlisted_at IS NOT NULL AND t.kind = 'movie' AND t.votes > 0
     AND NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = u.user_id AND p.title_id = t.id) ORDER BY u.watchlisted_at DESC LIMIT ?`, uid, Math.ceil(limit / 3));
   const near = suggested(uid, 'seen', limit).filter((t) => !planned.some((p) => p.id === t.id));
-  return [...planned, ...(near.length ? near : evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideWatchlisted: true, hideDropped: true, lastYears: 1 }), uid, limit))].slice(0, limit);
+  const no = new Set(all<{ title_id: number }>('SELECT title_id FROM rejected_titles WHERE user_id = ?', uid).map((r) => r.title_id));
+  return [...planned, ...(near.length ? near : evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideWatchlisted: true, hideDropped: true, lastYears: 1 }), uid, limit + no.size))].filter((t) => !no.has(t.id)).slice(0, limit);
+}
+
+const code = (s: number, n: number) => `S${String(s).padStart(2, '0')}E${String(n).padStart(2, '0')}`;
+/**
+ * One grid from several sources, in an order that changes daily. Each source keeps its own order, so whatever part of the grid
+ * fits on the screen still holds the best of each. A title found twice appears once.
+ */
+function mix(uid: number, sources: [string, (Title & { reason?: string })[]][]) {
+  let x = [...`${uid} ${new Date().toISOString().slice(0, 10)}`].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 2147483647, 7) || 1;
+  const random = () => (x = (x * 48271) % 2147483647) / 2147483647;
+  const queues = sources.map(([from, rows]) => rows.map((t) => ({ t, from }))), out: { t: Title & { reason?: string }; from: string }[] = [], seen = new Set<number>();
+  for (let left = queues.reduce((n, q) => n + q.length, 0); left > 0; left--) {
+    let pick = random() * left, q = queues.find((q) => (pick -= q.length) < 0)!;
+    const next = q.shift()!;
+    if (!seen.has(next.t.id)) { seen.add(next.t.id); out.push(next); }
+  }
+  const shown = decorate(uid, out.map((o) => o.t));
+  return shown.map((t, i) => ({ ...t, from: out[i]!.from, reason: out[i]!.t.reason ?? null }));
 }
 
 const IDLE = 60 * 86400_000;
@@ -56,16 +75,16 @@ type Row = track.ShowRow & { episode: track.Episode };
  * Splits shows in progress into those somebody is watching and those they left halfway. A show that waited for new episodes
  * was not left: what counts is how long its next episode has been there. The likeliest to be picked up come first.
  */
-function inProgress(uid: number): { current: Row[]; left: Row[] } {
-  const current: Row[] = [], left: Row[] = [], idle = new Date(Date.now() - IDLE).toISOString();
-  for (const s of underway(uid)) {
+function inProgress(uid: number): { current: Row[]; left: Row[]; total: number } {
+  const current: Row[] = [], left: Row[] = [], idle = new Date(Date.now() - IDLE).toISOString(), shows = underway(uid);
+  for (const s of shows) {
     if (current.length >= 6 && s.last > idle) continue;
     const episode = track.nextEpisode(uid, s.title_id);
     if (!episode) continue;
     (s.watched > 0 && s.last <= idle && (!episode.air_date || episode.air_date <= idle) ? left : current).push({ ...s, episode });
   }
   const pull = (s: Row) => s.watched / s.aired + 0.5 * Math.min(1, s.watched / 8) + (s.aired - s.watched <= 3 ? 0.3 : 0) + (s.rating ? (s.rating - 6) / 8 : 0) - 0.15 * Math.min(5, (Date.now() - Date.parse(s.last)) / (365 * 86400_000));
-  return { current: current.slice(0, 6), left: left.sort((a, b) => pull(b) - pull(a)) };
+  return { total: shows.length, current: current.slice(0, 6), left: left.sort((a, b) => pull(b) - pull(a)) };
 }
 
 export default async function (app: FastifyInstance) {
@@ -111,19 +130,19 @@ export default async function (app: FastifyInstance) {
 
   app.get('/home', async (req) => {
     const uid = req.user!.id;
-    const shows = underway(uid);
-    const row = (s: Row) => ({ title: decorate(uid, [getTitle(s.title_id)])[0], episode: track.publicEpisode(s.episode), strip: track.episodeStrip(uid, s.title_id), aired: s.aired, watched: s.watched, last: s.last });
-    const { current, left } = inProgress(uid);
+    const { current, left, total } = inProgress(uid);
     const ready = catalogReady(), choosing = ready && keepFresh(uid);
-    const offer = (shelf: 'show' | 'movie', n: number) => { const rows = suggested(uid, shelf, n); return decorate(uid, rows).map((t, i) => ({ ...t, reason: rows[i]!.reason })); };
-    const forYou = offer('movie', 12), taken = new Set(forYou.map((t) => t.id));
-    const upcoming = track.upcoming(uid, 14).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
-    const recent = all<any>('SELECT p.id, p.watched_at watchedAt, t.id titleId, t.title, t.kind, e.season, e.number, e.name FROM plays p JOIN titles t ON t.id = p.title_id LEFT JOIN episodes e ON e.id = p.episode_id WHERE p.user_id = ? ORDER BY p.watched_at DESC LIMIT 5', uid);
-    return { next: current.map(row), left: left.slice(0, current.length ? 2 : 4).map(row), start: offer('show', 3), forYou, choosing, waiting: shows.length, upcoming: upcoming.slice(0, 5), recent, movies: decorate(uid, maybeSeen(uid, 16).filter((t) => !taken.has(t.id)).slice(0, 12)), stats: track.stats(uid), catalogReady: ready };
+    const sources: [string, (Title & { reason?: string })[]][] = [
+      ['left', left.slice(0, 3).map((s) => ({ ...getTitle(s.title_id), reason: `Left at ${code(s.episode.season, s.episode.number)}` }))],
+      ['show', suggested(uid, 'show', 6)], ['movie', suggested(uid, 'movie', 12)], ['seen', maybeSeen(uid, 9).map((t) => ({ ...t, reason: 'Seen it? Track it' }))],
+    ];
+    return {
+      next: current.slice(0, 3).map((s) => ({ title: decorate(uid, [getTitle(s.title_id)])[0], episode: track.publicEpisode(s.episode), strip: track.episodeStrip(uid, s.title_id), aired: s.aired, watched: s.watched })),
+      waiting: total, picks: mix(uid, sources), choosing, catalogReady: ready, started: !!get('SELECT 1 FROM plays WHERE user_id = ?', uid),
+    };
   });
   app.get('/calendar', async (req) => {
-    const q = parse(z.object({ from: z.coerce.number().int().min(-60).max(0).default(-7), days: z.coerce.number().int().min(1).max(120).default(45) }), req.query);
-    return track.upcoming(req.user!.id, q.days, q.from).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
+    return track.upcoming(req.user!.id, 30).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
   });
 
   app.get('/statistics', async (req) => {

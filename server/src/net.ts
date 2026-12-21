@@ -11,7 +11,7 @@ export class HttpError extends Error {
 const UA = `Curatarr/${config.version}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export interface Req { method?: string; headers?: Record<string, string>; body?: string; timeout?: number; retries?: number }
+interface Req { method?: string; headers?: Record<string, string>; body?: string; timeout?: number; retries?: number }
 
 /** Fetch with a timeout, and retries on rate limits and gateway errors for idempotent requests. */
 export async function request(url: string, o: Req = {}) {

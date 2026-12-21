@@ -68,10 +68,16 @@ test('new releases come first when TMDB says they are popular, and nothing break
 test('a movie takes one request, and its time can be changed or taken back', async () => {
   const dune = id('tt1160419');
   await c.put(`titles/${dune}/state`, { watchlist: true });
-  expect((await c.get('home')).json.movies[0].title).toBe('Dune'); // planned to watch
+  const seen = async () => (await c.get('home')).json.picks.filter((p: any) => p.from === 'seen');
+  expect((await seen())[0].title).toBe('Dune'); // planned to watch
   const r = (await c.post(`titles/${dune}/track`)).json;
   expect(r).toMatchObject({ playId: expect.any(Number), episode: null });
-  expect((await c.get('home')).json.movies.map((x: any) => x.id)).not.toContain(dune);
+  expect((await seen()).map((x: any) => x.id)).not.toContain(dune);
+  // Turned down, it leaves the grid even though it is on the watchlist.
+  const her = (await seen())[0];
+  await c.put(`titles/${her.id}/rejected`, { rejected: true });
+  expect((await seen()).map((x: any) => x.id)).not.toContain(her.id);
+  await c.put(`titles/${her.id}/rejected`, { rejected: false });
   expect((await c.call('PATCH', `plays/${r.playId}`, { watchedAt: '2024-05-01T20:00:00Z' })).status).toBe(200);
   expect((await c.get(`titles/${dune}`)).json.state.lastWatched).toBe('2024-05-01T20:00:00.000Z');
   expect((await c.call('PATCH', `plays/${r.playId}`, { watchedAt: '2199-05-01T20:00:00Z' })).status).toBe(400);

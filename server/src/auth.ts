@@ -23,7 +23,7 @@ export const baseUrl = (req: FastifyRequest) => config.publicUrl ?? `${req.proto
 
 export function startSession(req: FastifyRequest, reply: FastifyReply, userId: number) {
   const token = randomToken();
-  run('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)', sha256(token), userId, now(), expiry(), (req.headers['user-agent'] ?? '').slice(0, 200));
+  run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', sha256(token), userId, now(), expiry());
   reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: isSecure(req), maxAge: DAYS * 86400 });
 }
 

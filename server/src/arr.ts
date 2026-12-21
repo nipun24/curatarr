@@ -118,7 +118,7 @@ async function exclusions(i: Instance): Promise<Set<number>> {
 }
 
 /** Adds list items an instance does not have. Anything added once is never added again, so deletions stick. */
-export async function pushLists(i: Instance) {
+async function pushLists(i: Instance) {
   const targets = all<{ list_id: number; max_per_run: number; name: string }>('SELECT lt.*, l.name FROM list_targets lt JOIN lists l ON l.id = lt.list_id WHERE lt.instance_id = ? AND l.kind = ?', i.id, kindOf(i));
   if (!targets.length) return { added: 0, failed: 0 };
   const excluded = await exclusions(i);

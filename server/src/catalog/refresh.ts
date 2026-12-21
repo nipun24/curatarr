@@ -73,7 +73,7 @@ async function readCrosswalk(file: string) {
   return map;
 }
 
-export const packed = (xs: Iterable<string>) => { const a = [...xs].sort(); return a.length ? `|${a.join('|')}|` : ''; };
+const packed = (xs: Iterable<string>) => { const a = [...xs].sort(); return a.length ? `|${a.join('|')}|` : ''; };
 const weigh = (kind: string, rating: number | null, votes: number) => {
   const m = kind === 'movie' ? 2500 : 1500;
   return rating ? (votes * rating + m * 6.5) / (votes + m) : 0;

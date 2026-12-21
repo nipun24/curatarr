@@ -163,7 +163,7 @@ function join(x: Part | Branch, params: unknown[]): string {
   return `(${x.parts.map((y) => join(y, params)).join(x.match === 'all' ? ' AND ' : ' OR ')})`;
 }
 /** Builds the query for a rule set. Every value is bound, never interpolated. */
-export function compile(r: Rules, userId: number): { where: string; params: unknown[] } {
+function compile(r: Rules, userId: number): { where: string; params: unknown[] } {
   const params: unknown[] = [];
   return { where: describe(r, userId).map((x) => join(x, params)).join(' AND '), params };
 }
@@ -244,7 +244,7 @@ export function replaceItems(listId: number, titleIds: number[]) {
 }
 
 /** Reads the common list formats: MDBList, Radarr and Sonarr JSON, Trakt-style items, IMDb CSV, or plain IMDb IDs. */
-export function parseRemote(text: string, kind: Kind): { ids: { imdb?: string; tmdb?: number; tvdb?: number }; title?: string; year?: number }[] {
+function parseRemote(text: string, kind: Kind): { ids: { imdb?: string; tmdb?: number; tvdb?: number }; title?: string; year?: number }[] {
   const trimmed = text.trim().replace(/^\uFEFF/, '');
   if (/^[[{]/.test(trimmed)) {
     let d: any;

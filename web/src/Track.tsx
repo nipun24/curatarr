@@ -10,7 +10,7 @@ interface Done { playId: number; episode: Episode | null; next?: Episode | null;
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 
 /** Type a few letters, tap once, and it is recorded. The date and a rating can follow, but nothing asks for them. */
-export function Tracker({ suggest, focus }: { suggest?: boolean; focus?: boolean }) {
+export function Tracker({ suggest, focus, placeholder = 'Search a movie or show to track' }: { suggest?: boolean; focus?: boolean; placeholder?: string }) {
   const [q, setQ] = useState('');
   const term = useDebounced(q.trim(), 180), on = term.length > 1;
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
@@ -27,7 +27,7 @@ export function Tracker({ suggest, focus }: { suggest?: boolean; focus?: boolean
     all[Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowUp' ? -1 : 1)))]!.focus();
   };
   return <div className="tracker" ref={box} onKeyDown={move}>
-    <label className="find"><Search size={20} aria-hidden /><input ref={input} type="search" aria-label="What did you watch?" placeholder="Search a movie or show to track" autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+    <label className="find"><Search size={20} aria-hidden /><input ref={input} type="search" aria-label="What did you watch?" placeholder={placeholder} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
     {found.error && (on || suggest) && <p className="bad small" role="alert">{found.error.message}</p>}
     {rows && (rows.length ? <div className="track-rows" aria-live="polite">{!on && <p className="small soft">Most likely next</p>}{rows.map((t) => <TrackRow key={t.id} t={t} />)}</div> : on && !found.isFetching && <p className="soft">Nothing found. Try fewer letters, or paste an IMDb link.</p>)}
   </div>;

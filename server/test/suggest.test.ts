@@ -31,7 +31,11 @@ const show = (title: string, episodes: number, seen: number, last: number, aired
     if (n <= seen) watch(title, last + (seen - n), e);
   }
 };
-const home = async () => (await c.get('home')).json;
+// Home sends one mixed grid. Each source keeps its own order inside it.
+const home = async () => {
+  const h = (await c.get('home')).json, by = (from: string) => h.picks.filter((p: any) => p.from === from);
+  return { ...h, left: by('left'), start: by('show'), forYou: by('movie'), movies: by('seen') };
+};
 const names = (xs: any[]) => xs.map((x) => x.title?.title ?? x.title);
 
 test('viewings alone say how a show went', () => {
@@ -115,7 +119,17 @@ test('shows left halfway are kept apart from those being watched', async () => {
   show('Series 8', 10, 5, 400); await c.put(`titles/${id('Series 8')}/state`, { dropped: true });
   const h = await home();
   expect(names(h.next).sort()).toEqual(['Series 0', 'Series 6']);
+  expect(h.left[0].reason).toBe('Left at S01E09');
   expect(names(h.left)).toEqual(['Series 2', 'Series 4']);
+});
+
+test('Home is one grid in an order that holds for the day, with every title once', async () => {
+  const a = (await c.get('home')).json.picks.map((p: any) => p.id), b = (await c.get('home')).json.picks.map((p: any) => p.id);
+  expect(a).toEqual(b);
+  expect(new Set(a).size).toBe(a.length);
+  const h = await home();
+  expect(h.next.length).toBeLessThanOrEqual(3);
+  expect([...new Set(h.picks.map((p: any) => p.from))]).toEqual(expect.arrayContaining(['left', 'show', 'movie']));
 });
 
 test('each person can turn suggestions off, and start over', async () => {

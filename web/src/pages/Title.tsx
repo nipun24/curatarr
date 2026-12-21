@@ -2,18 +2,18 @@ import { useQuery } from '@tanstack/react-query';
 import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ExternalLink, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type User } from '../api.ts';
+import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode } from '../api.ts';
 import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, useTrack } from '../ui.tsx';
 
-export function TitlePage({ user }: { user: User }) {
+export function TitlePage() {
   const { id } = useParams();
   const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`), refetchInterval: (x) => ((x.state.data as any)?.refreshing ? 1500 : false) });
-  return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} user={user} />}</Load>;
+  return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} />}</Load>;
 }
 const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));
 const mark = (e: Episode) => (e.watchedAt ? 'w' : e.aired ? 'a' : 'u');
 
-function Detail({ t, user }: { t: any; user: User }) {
+function Detail({ t }: { t: any }) {
   const [dialog, setDialog] = useState<'list' | 'when' | 'clear' | null>(null);
   const state = useAct((p: object) => put(`titles/${t.id}/state`, p));
   const reload = useAct(() => post(`titles/${t.id}/refresh`), (r) => say(`Updated from ${r.source}`));

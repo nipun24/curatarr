@@ -71,7 +71,7 @@ function daily<T>(key: string, load: () => Promise<T>): Promise<T> {
 }
 const COUNTRY = /^[A-Z]{2}$/;
 /** Services in a country, the best known first. Some only have movies and others only shows, so both lists are joined. */
-export const servicesIn = (country: string) => daily(`services ${country}`, async () => {
+const servicesIn = (country: string) => daily(`services ${country}`, async () => {
   const both = await Promise.all(['movie', 'tv'].map((k) => tmdb<{ results?: any[] }>(`/watch/providers/${k}?watch_region=${country}`)));
   const byId = new Map<number, { id: number; name: string; place: number }>();
   for (const p of both.flatMap((b) => b.results ?? [])) {

@@ -65,7 +65,7 @@ async function fromImdbFile(t: Title): Promise<ShowMeta | undefined> {
   return eps.length ? { source: 'IMDb dataset', episodes: eps } : undefined;
 }
 
-export const normStatus = (s?: string | null) => (!s ? null : /ended|cancel/i.test(s) ? 'ended' : /upcoming|development|planned|production/i.test(s) ? 'upcoming' : 'continuing');
+const normStatus = (s?: string | null) => (!s ? null : /ended|cancel/i.test(s) ? 'ended' : /upcoming|development|planned|production/i.test(s) ? 'upcoming' : 'continuing');
 
 export function storeShow(t: Title, m: ShowMeta) {
   // TVDB and TMDB give a day only. An exact time that is already known for that day is kept.
@@ -180,7 +180,7 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
   if (slots > 0) slots--; else await new Promise<void>((r) => waiting.push(r));
   try { return await fn(); } finally { const next = waiting.shift(); if (next) next(); else slots++; }
 }
-export const posterFile = (id: number) => Object.values(TYPES).map((x) => path.join(dirs().images, `${id}.${x}`)).find((f) => fs.existsSync(f));
+const posterFile = (id: number) => Object.values(TYPES).map((x) => path.join(dirs().images, `${id}.${x}`)).find((f) => fs.existsSync(f));
 
 async function savePicture(url: string, base: string): Promise<string> {
   const res = await request(url, { timeout: 15_000, retries: 1 });

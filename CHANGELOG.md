@@ -1,10 +1,12 @@
 # Changes
 
-## Unreleased
+## 1.3.0
 
-- Home suggests shows and movies from what you watch, with the reason for each. No ratings needed. “Not interested” takes one away, and Settings turns them all off.
+- Home fits on one screen: the search, the next three episodes, and one grid of suggestions sized to the window.
+- The suggestions are made from what you watch, with the reason for each when you point at a poster. No ratings needed. They mix shows left halfway, new shows and movies, and movies you may have seen. The ✕ on a poster takes it away, and Settings turns them all off.
 - Plex plays that were not recognised leave the list once you mark them watched yourself, and can be dismissed.
-- Shows left halfway move to “Pick up again”, and “Seen any of these?” follows your taste.
+- The Calendar shows the next 30 days with posters, by month. A show's episodes released on one day share one poster.
+- Sign-ins no longer store the browser's name, which nothing used.
 
 ## 1.2.0
 

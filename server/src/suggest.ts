@@ -23,7 +23,7 @@ const split = (s: string) => s.split('|').filter(Boolean);
 
 // ---- What somebody thinks of the titles they watched ----
 /** `liked` runs from -1 to 1. `weight` is the same, with less for what was watched long ago. */
-export interface Opinion { title: Title; liked: number; weight: number; why: string }
+interface Opinion { title: Title; liked: number; weight: number; why: string }
 interface Viewing { plays: number; episodes: number; first: string; last: string }
 
 /** How a show went, judged by the viewings alone. */
@@ -75,9 +75,9 @@ type Trait = string;
 const traits = (t: Pick<Title, 'genres' | 'languages' | 'year'>) => ({
   genres: split(t.genres).map((g) => `g:${g}`), languages: split(t.languages).map((l) => `l:${l}`), era: t.year ? [`y:${Math.floor(t.year / 10)}`] : [],
 });
-export type Usual = Record<Kind, Map<Trait, number>>;
+type Usual = Record<Kind, Map<Trait, number>>;
 /** The share of well-known titles that have each trait. */
-export function usual(): Usual {
+function usual(): Usual {
   const of = (kind: Kind) => {
     const rows = all<Title>('SELECT genres, languages, year FROM titles WHERE kind = ? ORDER BY votes DESC LIMIT 3000', kind), n = new Map<Trait, number>();
     for (const r of rows) for (const x of Object.values(traits(r)).flat()) n.set(x, (n.get(x) ?? 0) + 1 / rows.length);
@@ -85,7 +85,7 @@ export function usual(): Usual {
   };
   return { movie: of('movie'), show: of('show') };
 }
-export function tasteOf(seen: Opinion[], base: Usual) {
+function tasteOf(seen: Opinion[], base: Usual) {
   const side = (rows: Opinion[]) => {
     const got = new Map<Trait, number>(), total: Record<Kind, number> = { movie: 0, show: 0 };
     for (const o of rows) { const w = Math.abs(o.weight); total[o.title.kind] += w; for (const x of Object.values(traits(o.title)).flat()) got.set(x, (got.get(x) ?? 0) + w); }

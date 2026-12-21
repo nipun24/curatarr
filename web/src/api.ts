@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 
-export class ApiError extends Error { status: number; constructor(status: number, m: string) { super(m); this.status = status; } }
+class ApiError extends Error { status: number; constructor(status: number, m: string) { super(m); this.status = status; } }
 
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;

@@ -17,7 +17,7 @@ const MAX_ENTRY = 100 * 1024 * 1024;
 const MAX_TOTAL = 400 * 1024 * 1024;
 
 /** Turns an upload into named text files, unpacking zip archives within fixed size limits. */
-export function unpack(filename: string, data: Buffer): Files {
+function unpack(filename: string, data: Buffer): Files {
   const out: Files = new Map();
   if (data.subarray(0, 4).toString('latin1') !== 'PK\x03\x04') return out.set(path.basename(filename), decode(data));
   let total = 0;

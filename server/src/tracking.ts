@@ -5,7 +5,7 @@ import { getTitle } from './lookup.ts';
 const AIRED = "(e.air_date IS NULL OR e.air_date <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 export const DUPLICATE_HOURS = 6;
 
-export interface PlayInput { userId: number; titleId: number; episodeId?: number | null; at: string; source: string; importId?: number }
+interface PlayInput { userId: number; titleId: number; episodeId?: number | null; at: string; source: string; importId?: number }
 
 /** Plays reported automatically are skipped if the same item was logged within six hours, since Plex, Trakt and webhooks often report the same viewing. */
 export function addPlay(p: PlayInput): boolean {
@@ -34,7 +34,7 @@ export function removePlays(userId: number, where: 'id' | 'title_id' | 'episode_
   });
 }
 
-export interface StatePatch { watchlist?: boolean; followed?: boolean; dropped?: boolean; rating?: number | null }
+interface StatePatch { watchlist?: boolean; followed?: boolean; dropped?: boolean; rating?: number | null }
 export function setState(userId: number, titleId: number, s: StatePatch, at = now()) {
   run('INSERT INTO user_titles (user_id, title_id) VALUES (?, ?) ON CONFLICT DO NOTHING', userId, titleId);
   const set = (col: 'watchlisted_at' | 'followed_at' | 'dropped_at', on: boolean) => on
@@ -101,13 +101,14 @@ export const episodeStrip = (userId: number, titleId: number) => {
   return seasons;
 };
 
-export function upcoming(userId: number, days: number, from = 0) {
+/** Episodes from yesterday to `days` days ahead (a day either side, for time zones), of shows somebody watches, follows or plans to watch, and has not dropped. */
+export function upcoming(userId: number, days: number) {
   const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
   return all<Episode & { show: string }>(
     `SELECT e.*, t.title show FROM episodes e JOIN titles t ON t.id = e.title_id WHERE e.season > 0 AND e.air_date >= ? AND e.air_date < ? AND e.title_id IN (
        SELECT title_id FROM plays WHERE user_id = ? AND episode_id IS NOT NULL UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (followed_at IS NOT NULL OR watchlisted_at IS NOT NULL))
      AND NOT EXISTS (SELECT 1 FROM user_titles d WHERE d.user_id = ? AND d.title_id = e.title_id AND d.dropped_at IS NOT NULL)
-     ORDER BY e.air_date, t.title, e.season, e.number LIMIT 500`, day(from), day(days + 1), userId, userId, userId);
+     ORDER BY e.air_date, t.title, e.season, e.number LIMIT 500`, day(-1), day(days + 1), userId, userId, userId);
 }
 
 export function userState(userId: number, titleId: number) {
