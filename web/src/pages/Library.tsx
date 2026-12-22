@@ -1,8 +1,8 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Link, NavLink, useParams } from 'react-router';
-import { api, code, del, fmtDay, num, type Title } from '../api.ts';
-import { Empty, Grid, Head, Load, Poster, Seg, useAct, useKept } from '../ui.tsx';
+import { api, code, fmtDay, num, type Title } from '../api.ts';
+import { Empty, Grid, Head, Load, Poster, Seg, useKept, usePageName, useRemovePlays } from '../ui.tsx';
 
 type Show = Title & { aired: number; watchedCount: number; state: 'watching' | 'caught-up' | 'finished' | 'dropped' };
 const TABS = [['shows', 'Shows'], ['movies', 'Movies'], ['watchlist', 'Watchlist'], ['history', 'History']] as const;
@@ -10,7 +10,8 @@ const Start = ({ text }: { text: string }) => <Empty title="Nothing here yet" te
 
 export function LibraryPage() {
   const { tab = 'shows' } = useParams();
-  return <><Head title="Library" /><div className="seg" style={{ marginBottom: 26 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/library/${t}`} className={() => (t === tab ? 'active' : '')}>{l}</NavLink>)}</div>
+  usePageName(tab === 'shows' ? 'Library' : TABS.find(([t]) => t === tab)?.[1]);
+  return <><Head title="Library"><Link className="btn phone" to="/calendar">Calendar</Link><Link className="btn phone" to="/statistics">Statistics</Link></Head><div className="seg" style={{ marginBottom: 26 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/library/${t}`} className={() => (t === tab ? 'active' : '')}>{l}</NavLink>)}</div>
     {tab === 'movies' ? <Movies /> : tab === 'watchlist' ? <Watchlist /> : tab === 'history' ? <History /> : <Shows />}</>;
 }
 function Shows() {
@@ -52,7 +53,7 @@ function sittings(plays: Play[]) {
 }
 
 function Watched({ s }: { s: Sitting }) {
-  const remove = useAct((ids: number[]) => Promise.all(ids.map((id) => del(`plays/${id}`))), 'Removed from your history');
+  const remove = useRemovePlays();
   const [newest] = s.plays, oldest = s.plays.at(-1)!, eps = s.plays.length;
   const what = newest!.season === null ? (eps > 1 ? `Watched ${eps} times` : newest!.year ?? '')
     : eps > 1 ? <><b>{code(oldest.season!, oldest.number!)}–{code(newest!.season!, newest!.number!)}</b> <span className="soft">{eps} episodes</span></>

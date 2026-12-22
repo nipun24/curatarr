@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import { Link } from 'react-router';
 import { api, code, num, post, type Episode, type Title, type User } from '../api.ts';
 import { Tracker } from '../Track.tsx';
-import { Card, Empty, Head, Load, Poster, say, Strip, useAct } from '../ui.tsx';
+import { Card, Empty, Head, Load, Poster, say, Strip, useAct, usePageName } from '../ui.tsx';
 
 interface Under { title: Title; episode: Episode; strip: string[]; aired: number; watched: number }
 export type Pick = Title & { from: 'show' | 'movie' | 'seen'; reason: string | null };
@@ -31,7 +31,9 @@ function Next({ x }: { x: Under }) {
 export function Home({ user }: { user: User }) {
   const q = useQuery({ queryKey: ['home'], queryFn: () => api<HomeData>('home'), refetchInterval: (x) => (x.state.data?.catalogReady && !x.state.data.choosing ? false : 4000) });
   const narrow = matchMedia('(max-width: 600px)').matches;
+  usePageName('Home');
   return <div className="home">
+    <h1 className="unseen">Home</h1>
     <section><Tracker placeholder={narrow ? 'What did you watch?' : 'What did you watch? Search a movie or show to track'} /></section>
     <Load q={q}>{(d) => {
       const mine = d.picks.some((p) => p.from !== 'seen');

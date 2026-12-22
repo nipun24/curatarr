@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New filters in Discover and smart lists: keyword, actor, director or creator, studio or network, franchise and age rating. They need a TMDB key, and cover titles with 500 or more IMDb votes and everything you use. After the update they fill in over an hour or more, most popular titles first.
+- A new filter screen: the common filters sit above the titles, everything in use shows as chips you can remove, and “All filters” opens the rest beside the results.
+- The sidebar can be collapsed to icons.
+- Calendar and Statistics can be reached on a phone again, from Library.
+- Settings has a theme choice: automatic, light or dark, for each browser.
+- Removing something from your history can be undone.
+- On touch screens, a poster shows only the button that marks a movie watched. The rest moved to a menu beside the title. Rating stars and episode ticks are easier to tap.
+- Every page has its own name in the browser tab.
+- Amber text and buttons are easier to read in the light theme.
 - Home shows every suggestion made for you, nine across: about 60. Home scrolls again.
 - Shows left halfway are no longer suggested on Home. They are still in Library.
 - The three Up next cards share the full width again instead of leaving a gap on wide screens.

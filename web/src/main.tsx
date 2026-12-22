@@ -2,7 +2,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import './style.css';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, Settings as Cog } from 'lucide-react';
+import { CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, PanelLeftClose, PanelLeftOpen, Settings as Cog } from 'lucide-react';
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router';
@@ -21,6 +21,7 @@ import { TrackDialog } from './Track.tsx';
 import { Failed, sayError, Toasts, Version } from './ui.tsx';
 
 export interface AuthState { user: User | null; needsSetup: boolean; oidc: { name: string } | null; localLogin: boolean }
+const SLIM = 'curatarr.sidebar';
 const NAV = [['/', House, 'Home'], ['/discover', Compass, 'Discover'], ['/library', Library, 'Library'], ['/lists', ListFilter, 'Lists']] as const;
 
 /** New pages start at the top. Going back returns to where the page was left, once its content is there again. */
@@ -55,6 +56,9 @@ function App() {
   const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<AuthState>('auth/state'), staleTime: 60_000 });
   const { pathname } = useLocation();
   const [tracking, setTracking] = useState(false);
+  const [slim, setSlim] = useState(() => { try { return localStorage.getItem(SLIM) === '1'; } catch { return false; } });
+  const fold = () => { try { localStorage.setItem(SLIM, slim ? '0' : '1'); } catch { /* private window */ } setSlim(!slim); };
+  const tip = (text: string) => (slim ? { 'data-tip': text } : {});
   useScrollMemory();
   useEffect(() => { setTracking(false); }, [pathname]);
   const signedIn = !!auth.data?.user;
@@ -72,16 +76,17 @@ function App() {
   const { user } = auth.data;
   if (!user) return <Gate state={auth.data} />;
   const leave = async () => { try { await post('auth/logout'); client.clear(); location.href = '/'; } catch (e) { sayError(e); } };
-  return <div className="shell">
+  return <div className={`shell ${slim ? 'slim' : ''}`}>
     <nav className="nav" aria-label="Main">
-      <Link className="brand" to="/"><img src="/icon.svg" alt="" />Curatarr</Link>
-      <button className="item track" title="Track something you watched (press /)" onClick={() => setTracking(true)}><Check size={19} strokeWidth={2.6} />Track<kbd>/</kbd></button>
-      {NAV.map(([to, Icon, label]) => <NavLink key={to} to={to} end={to === '/'} className="item"><Icon size={19} />{label}</NavLink>)}
-      <NavLink to="/calendar" className="item wide"><CalendarDays size={19} />Calendar</NavLink>
-      <NavLink to="/statistics" className="item wide"><ChartColumn size={19} />Statistics</NavLink>
-      <NavLink to="/import" className="item wide"><Download size={19} />Import</NavLink>
-      <NavLink to="/settings" className="item end"><Cog size={19} />Settings</NavLink>
-      <button className="item wide" onClick={() => void leave()}><LogOut size={19} />Sign out</button>
+      <div className="top"><Link className="brand" to="/" aria-label="Curatarr, home"><img src="/icon.svg" alt="" /><span>Curatarr</span></Link>
+        <button className="btn quiet icon fold-nav" aria-expanded={!slim} aria-label={slim ? 'Expand the sidebar' : 'Collapse the sidebar'} {...tip('Expand')} onClick={fold}>{slim ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></div>
+      <button className="item track" title={slim ? undefined : 'Track something you watched (press /)'} {...tip('Track')} onClick={() => setTracking(true)}><Check size={19} strokeWidth={2.6} /><span>Track</span><kbd>/</kbd></button>
+      {NAV.map(([to, Icon, label]) => <NavLink key={to} to={to} end={to === '/'} className="item" {...tip(label)}><Icon size={19} /><span>{label}</span></NavLink>)}
+      <NavLink to="/calendar" className="item wide" {...tip('Calendar')}><CalendarDays size={19} /><span>Calendar</span></NavLink>
+      <NavLink to="/statistics" className="item wide" {...tip('Statistics')}><ChartColumn size={19} /><span>Statistics</span></NavLink>
+      <NavLink to="/import" className="item wide" {...tip('Import')}><Download size={19} /><span>Import</span></NavLink>
+      <NavLink to="/settings" className="item end" {...tip('Settings')}><Cog size={19} /><span>Settings</span></NavLink>
+      <button className="item wide" {...tip('Sign out')} onClick={() => void leave()}><LogOut size={19} /><span>Sign out</span></button>
       <Version className="wide" />
     </nav>
     <main>

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { api, del, emptyRules, fmtAgo, num, post, put, type Kind, type List, type Rules, type Title, type User } from '../api.ts';
 import { hasUnfinished } from '../Advanced.tsx';
-import { forServer, merge, RuleEditor, switchKind } from '../RuleEditor.tsx';
+import { Filters, forServer, merge, switchKind } from '../RuleEditor.tsx';
 import { Why } from '../Why.tsx';
 import { Check_, Confirm, Copy, Dialog, Empty, Field, Grid, Head, Load, Poster, say, sayError, Seg, useAct, useDebounced, useLists } from '../ui.tsx';
 
@@ -43,6 +43,7 @@ function Editor({ list }: { list?: List }) {
   }, (l) => { if (l.error) sayError(new Error(`Saved, but it could not be filled: ${l.error}`)); else say('List saved'); nav(`/lists/${l.id}`); });
   const live = forServer(useDebounced(rules, 350));
   const [why, setWhy] = useState<Title>();
+  const [open, setOpen] = useState(false);
   const gaps = f.mode === 'smart' && !!rules.advanced && hasUnfinished(rules.advanced);
   const preview = useQuery({ queryKey: ['preview', live], queryFn: () => post<{ total: number; items: Title[] }>('lists/preview', { rules: live }), enabled: f.mode === 'smart', placeholderData: keepPreviousData });
   const [other, setOther] = useState<Rules>(); // while editing, switching there and back must not lose rules
@@ -51,19 +52,16 @@ function Editor({ list }: { list?: List }) {
   return <form onSubmit={(e) => { e.preventDefault(); if (gaps) sayError(new Error('An advanced rule has no value yet. Fill it in or remove it.')); else save.mutate(); }}>
     <Head title={list ? `Edit ${list.name}` : 'New list'}><button type="button" className="btn quiet" onClick={() => nav(-1)}>Cancel</button><button className="btn main" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save list'}</button></Head>
     {!list && f.mode === 'smart' && !given && <div className="row" style={{ marginBottom: 26 }}><span className="soft small">Start from</span>{PRESETS.map(([n, k, p]) => <button key={n} type="button" className="chip" onClick={() => { setF({ ...f, name: n, kind: k }); setRules({ ...emptyRules(k), ...p }); }}>{n}</button>)}</div>}
-    <div className="builder">
-      <div className="side">
+    <div className="setup">
         {!list && <div className="row"><Seg label="Type of list" value={f.mode} options={[['smart', 'Smart'], ['static', 'Manual'], ['remote', 'Linked']]} onChange={(mode) => setF({ ...f, mode })} />{contents}</div>}
         {list && (f.mode !== 'static' || !list.items) && <div className="field">{contents}{f.kind !== list.kind && <small>Saving replaces the {list.kind}s in this list with {f.kind}s{list.targets?.length ? `, and stops sending it to ${list.kind === 'movie' ? 'Radarr' : 'Sonarr'}` : ''}. {f.kind === 'movie' ? 'Radarr' : 'Sonarr'} needs a new feed address, under “Use in {f.kind === 'movie' ? 'Radarr' : 'Sonarr'}”.</small>}</div>}
-        <Field label="Name"><input required maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="Description"><input maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+        <div className="two"><Field label="Name"><input required maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field><Field label="Description"><input maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field></div>
         <Check_ label="Let other users see this list" value={f.shared} onChange={(shared) => setF({ ...f, shared })} />
-        {f.mode === 'smart' && <RuleEditor rules={rules} selfId={list?.id} set={(p) => setRules(merge(rules, p))} extra={<Field label="Keep at most"><input type="number" required min={1} max={5000} value={rules.limit || ''} onChange={(e) => setRules({ ...rules, limit: Number(e.target.value) })} /></Field>} />}
         {f.mode === 'remote' && <Field label="Address" hint="MDBList JSON, Radarr or Sonarr custom lists, IMDb CSV, or a page of IMDb IDs. If the source goes away, the last contents are kept."><input type="url" required placeholder="https://mdblist.com/lists/user/name/json" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Field>}
         {f.mode === 'static' && <p className="soft">Save the list, then use “Add to list” on any title. Imported IMDb and Trakt lists also end up as manual lists.</p>}
-      </div>
-      {f.mode === 'smart' && <div className="view"><Load q={preview}>{(d) => <div className={preview.isPlaceholderData ? 'skeleton' : ''}><p style={{ marginBottom: 14 }} aria-live="polite"><b className="num">{num(d.total)}</b> {d.total === 1 ? 'title fits' : 'titles fit'}{d.total > rules.limit && <span className="soft">, and the first {num(rules.limit)} are kept</span>}</p>{d.total ? <Grid items={d.items} why={setWhy} /> : <Empty title="Nothing fits" text="Loosen the rating, votes or year, or clear a genre." />}</div>}</Load></div>}
     </div>
+    {f.mode === 'smart' && <Filters rules={rules} selfId={list?.id} set={(p) => setRules((was) => merge(was, p))} open={open} setOpen={setOpen} extra={<label>Keep at most<input type="number" required min={1} max={5000} value={rules.limit || ''} onChange={(e) => setRules({ ...rules, limit: Number(e.target.value) })} /></label>}>
+      <Load q={preview}>{(d) => <div className={preview.isPlaceholderData ? 'skeleton' : ''}><p style={{ marginBottom: 14 }} aria-live="polite"><b className="num">{num(d.total)}</b> {d.total === 1 ? 'title fits' : 'titles fit'}{d.total > rules.limit && <span className="soft">, and the first {num(rules.limit)} are kept</span>}</p>{d.total ? <Grid items={d.items} why={setWhy} /> : <Empty title="Nothing fits" text="Loosen the rating, votes or year, or clear a genre." />}</div>}</Load></Filters>}
     {why && <Why titleId={why.id} rules={live} onClose={() => setWhy(undefined)} />}
   </form>;
 }

@@ -2,6 +2,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import { z } from 'zod';
 import { AppError, type User } from './auth.ts';
 import { all, get, now, run, tx } from './db.ts';
+import { TAG_TYPES, type TagType } from './facts.ts';
 import { errText } from './log.ts';
 import { fetchUserUrl } from './net.ts';
 import { ensureStreaming, serviceName } from './streaming.ts';
@@ -17,9 +18,14 @@ const NUMBERS = { year: 't.year', rating: 't.rating', votes: 't.votes', runtime:
 const TAGS = { genre: 't.genres', language: 't.languages', country: 't.countries', type: 't.type' } as const;
 const FLAGS = ['watched', 'watchlist', 'dropped', 'library', 'ended'] as const;
 const n = z.number().min(0).max(1e9);
+/** TMDB's number and the name to show. Networks have negative numbers. */
+const Tag = z.object({ id: z.number().int(), name: z.string().trim().min(1).max(100) });
+const Tagged = Tag.extend({ type: z.enum(TAG_TYPES) });
+type Tag = z.infer<typeof Tag>;
 const Condition = z.discriminatedUnion('field', [
   z.object({ field: z.enum(Object.keys(NUMBERS) as (keyof typeof NUMBERS)[]), op: z.enum(['gte', 'lte', 'eq']), value: n }),
   z.object({ field: z.enum(Object.keys(TAGS) as (keyof typeof TAGS)[]), op: z.enum(['any', 'all', 'none']), value: words.unwrap().min(1, 'Choose at least one value') }),
+  z.object({ field: z.enum(TAG_TYPES), op: z.enum(['any', 'all', 'none']), value: z.array(Tag).min(1, 'Choose at least one value').max(50) }),
   z.object({ field: z.literal('title'), op: z.enum(['has', 'not']), value: z.string().trim().min(1, 'Enter some text').max(100) }),
   z.object({ field: z.enum(FLAGS), op: z.literal('is'), value: z.boolean() }),
   z.object({ field: z.literal('lastWatched'), op: z.enum(['within', 'before']), value: z.number().int().min(1).max(36500) }),
@@ -39,6 +45,8 @@ export const Rules = z.object({
   ended: z.boolean().nullish(), titleHas: z.string().max(100).nullish(), titleNot: z.string().max(100).nullish(),
   fromLists: ids, inLists: ids, notInLists: ids,
   services: z.array(z.number().int().positive()).max(12).default([]), serviceCountry: z.string().regex(/^([A-Z]{2})?$/).default(''),
+  tags: z.array(Tagged).max(100).default([]), tagsNone: z.array(Tagged).max(100).default([]),
+  certs: z.array(z.string().regex(/^[^|]{1,12}$/)).max(30).default([]), certCountry: z.string().regex(/^([A-Z]{2})?$/).default(''),
   hideWatched: z.boolean().default(false), hideDropped: z.boolean().default(false), hideInLibrary: z.boolean().default(false), hideWatchlisted: z.boolean().default(false),
   onlyWatchlisted: z.boolean().default(false), needsId: z.boolean().default(false),
   advanced: Group.refine((g) => size(g) <= 100, 'Use at most 100 conditions, in groups up to 5 deep').nullish(),
@@ -74,6 +82,19 @@ function tagPart(field: keyof typeof TAGS, op: 'any' | 'all' | 'none', values: s
   if (field === 'type') return part(text, `${col} ${op === 'none' ? 'NOT ' : ''}IN (${marks(values)})`, values, col);
   const test = values.map(() => `instr(${col}, ?) ${op === 'none' ? '=' : '>'} 0`).join(op === 'any' ? ' OR ' : ' AND ');
   return part(text, `(${test})`, values.map((v) => `|${v}|`), col);
+}
+const TAG_NAMES: Record<TagType, string> = { keyword: 'Keyword', cast: 'Cast', director: 'Director or creator', studio: 'Studio or network', franchise: 'Franchise' };
+function peoplePart(type: TagType, op: 'any' | 'all' | 'none', given: Tag[]): Part {
+  const xs = [...new Map(given.map((x) => [x.id, x])).values()], label = TAG_NAMES[type];
+  const text = `${label} ${op === 'none' ? 'does not include' : 'includes'} ${either(xs.map((x) => x.name), op === 'all' ? 'and' : 'or')}`;
+  const within = `t.id ${op === 'none' ? 'NOT ' : ''}IN (SELECT title_id FROM title_tags WHERE type = '${type}' AND tag IN (${marks(xs)})${op === 'all' ? ` GROUP BY title_id HAVING count(*) = ${xs.length}` : ''})`;
+  return part(text, within, xs.map((x) => x.id), `(SELECT group_concat(g.name, '|') FROM title_tags x JOIN tags g ON g.type = x.type AND g.id = x.tag WHERE x.title_id = t.id AND x.type = '${type}')`);
+}
+/** Ratings are kept as |US:PG-13|GB:12A|. The country is two letters, checked before it gets here. */
+function certPart(country: string, certs: string[]): Part {
+  const f = '(SELECT f.certs FROM title_facts f WHERE f.title_id = t.id)', from = `substr(${f}, instr(${f}, '|${country}:') + 4)`;
+  return part(`Age rating in ${named('country', country)} is ${either(certs)}`, `t.id IN (SELECT f.title_id FROM title_facts f WHERE ${certs.map(() => 'instr(f.certs, ?) > 0').join(' OR ')})`,
+    certs.map((c) => `|${country}:${c}|`), `(CASE WHEN instr(${f}, '|${country}:') > 0 THEN substr(${from}, 1, instr(${from}, '|') - 1) END)`);
 }
 const titlePart = (has: boolean, v: string) => has
   ? part(`Title contains \u201c${v.trim()}\u201d`, "(t.title LIKE ? ESCAPE '\\' OR t.original_title LIKE ? ESCAPE '\\')", [like(v), like(v)])
@@ -111,6 +132,7 @@ function numberPart(field: keyof typeof NUMBERS, op: 'gte' | 'lte' | 'eq', v: nu
 function conditionPart(c: Condition, userId: number): Part {
   switch (c.field) {
     case 'genre': case 'language': case 'country': case 'type': return tagPart(c.field, c.op, c.value);
+    case 'keyword': case 'cast': case 'director': case 'studio': case 'franchise': return peoplePart(c.field, c.op, c.value);
     case 'title': return titlePart(c.op === 'has', c.value);
     case 'list': return listPart(c.value, c.op === 'in');
     case 'lastWatched': {
@@ -144,6 +166,12 @@ export function describe(r: Rules, userId: number): (Part | Branch)[] {
   num('runtime', r.runtimeMin, r.runtimeMax);
   if (r.ended != null) out.push(flagPart('ended', r.ended, userId));
   if (r.services.length) out.push(servicePart(r));
+  // Two actors mean either of them. An actor and a keyword mean both.
+  for (const type of TAG_TYPES) for (const [op, xs] of [['any', r.tags], ['none', r.tagsNone]] as const) {
+    const these = xs.filter((x) => x.type === type);
+    if (these.length) out.push(peoplePart(type, op, these));
+  }
+  if (r.certs.length && r.certCountry) out.push(certPart(r.certCountry, r.certs));
   if (r.titleHas?.trim()) out.push(titlePart(true, r.titleHas));
   if (r.titleNot?.trim()) out.push(titlePart(false, r.titleNot));
   if (r.fromLists.length) out.push(listPart(r.fromLists, true));

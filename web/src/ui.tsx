@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bookmark, Check, HardDrive, X } from 'lucide-react';
+import { Bookmark, Check, CircleHelp, HardDrive, MoreHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties, useLayoutEffect } from 'react';
 import { Link, useNavigationType } from 'react-router';
 import { api, code, compact, del, num, post, put, refresh, type List, type Title } from './api.ts';
@@ -32,9 +32,12 @@ export const Field = ({ label, hint, children }: { label: string; hint?: ReactNo
 export const Check_ = ({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) => (
   <label className="check"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /><span>{label}{hint && <small>{hint}</small>}</span></label>
 );
-export const Head = ({ title, sub, children, level = 1 }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; level?: 1 | 2 }) => (
-  <div className="head"><div>{level === 1 ? <h1>{title}</h1> : <h2>{title}</h2>}{sub && <p>{sub}</p>}</div>{children && <div className="row">{children}</div>}</div>
-);
+/** Names the browser tab, so that tabs, history and bookmarks can be told apart, and screen readers say where they are. */
+export const usePageName = (name?: string) => useEffect(() => { if (name) document.title = `${name} · Curatarr`; }, [name]);
+export const Head = ({ title, sub, children, level = 1 }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; level?: 1 | 2 }) => {
+  usePageName(level === 1 && typeof title === 'string' ? title : undefined);
+  return <div className="head"><div>{level === 1 ? <h1>{title}</h1> : <h2>{title}</h2>}{sub && <p>{sub}</p>}</div>{children && <div className="row">{children}</div>}</div>;
+};
 export const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2><p>{text}</p>{children && <div className="row">{children}</div>}</div>;
 export function Failed({ error, retry }: { error: Error; retry: () => void }) { return <div className="notice err"><span className="grow">{error.message}</span><button className="btn" onClick={retry}>Try again</button></div>; }
 /** A grey shape that stands in for content on its way. */
@@ -81,6 +84,12 @@ export function useTrack(t: { id: number; title: string; watchlist?: boolean }) 
   return useAct(() => post(`titles/${t.id}/track`), (r) => say(`${t.title}${r.episode ? ` ${code(r.episode.season, r.episode.number)}` : ''} watched`, () => undo.mutate(r.playId)));
 }
 
+/** Removes viewings, with a way back. */
+export function useRemovePlays() {
+  const undo = useAct((ids: number[]) => post('plays/restore', { ids }), 'Back in your history');
+  return useAct((ids: number[]) => post('plays/remove', { ids }), (_, ids) => say(ids.length > 1 ? `${ids.length} viewings removed` : 'Removed from your history', () => undo.mutate(ids)));
+}
+
 // ---- Titles ----
 const HUES = [348, 14, 32, 152, 176, 204, 232, 266, 300];
 export function Poster({ id, title, year, tiny }: { id: number; title: string; year?: number | null; tiny?: boolean }) {
@@ -101,17 +110,26 @@ export function Card({ t, extra, why, offer }: { t: Title; extra?: ReactNode; wh
   const no = useReject(t);
   const seen = useTrack(t);
   const act = useAct(() => put(`titles/${t.id}/state`, { watchlist: !t.watchlist }), t.watchlist ? 'Taken off your watchlist' : 'On your watchlist');
+  const [menu, setMenu] = useState(false);
+  // With a mouse, these are buttons that appear over the poster. A touch screen would always show them, so all but tracking move into a menu.
+  const actions: [ReactNode, string, () => void][] = extra ? [] : [
+    [<Bookmark size={19} fill={t.watchlist ? 'currentColor' : 'none'} />, t.watchlist ? 'Take off my watchlist' : 'Add to my watchlist', () => act.mutate()],
+    ...(offer ? [[<X size={19} />, 'Not interested', () => no.mutate()] as [ReactNode, string, () => void]] : []),
+    ...(why ? [[<CircleHelp size={19} />, 'Why is this here?', () => why(t)] as [ReactNode, string, () => void]] : []),
+  ];
   return <div className="card">
     <Link to={`/title/${t.id}`} title={offer?.reason ?? undefined}>
       <span style={{ position: 'relative', display: 'block' }}><Poster id={t.id} title={t.title} year={t.year} />
-        <span className="flags">{t.watched && <span className="flag" title="Watched"><Check size={15} strokeWidth={3} /></span>}{t.library && <span className="flag lib" title={t.library === 'available' ? 'In your library' : 'Monitored, not downloaded yet'} style={{ opacity: t.library === 'available' ? 1 : .6 }}><HardDrive size={14} /></span>}</span></span>
+        <span className="flags">{t.watchlist && !extra && <span className="flag touch" title="On your watchlist"><Bookmark size={14} fill="currentColor" /></span>}{t.watched && <span className="flag" title="Watched"><Check size={15} strokeWidth={3} /></span>}{t.library && <span className="flag lib" title={t.library === 'available' ? 'In your library' : 'Monitored, not downloaded yet'} style={{ opacity: t.library === 'available' ? 1 : .6 }}><HardDrive size={14} /></span>}</span></span>
       <div className="name">{t.title}</div>
       <div className="meta num"><span>{t.year ?? 'No date'}</span>{t.rating && <span title={`${num(t.votes)} votes`}>{t.rating.toFixed(1)} <span className="small">({compact(t.votes)})</span></span>}</div>
     </Link>
-    {why && <button type="button" className="ask" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
-    {offer && <button type="button" className="quick left" title="Not interested" aria-label={`Not interested in ${t.title}`} disabled={no.isPending} onClick={() => no.mutate()}><X size={17} /></button>}
-    {extra ?? <button type="button" className={`quick ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
+    {why && <button type="button" className="ask mouse" aria-label={`Why is ${t.title} here?`} onClick={() => why(t)}>Why?</button>}
+    {offer && <button type="button" className="quick mouse left" title="Not interested" aria-label={`Not interested in ${t.title}`} disabled={no.isPending} onClick={() => no.mutate()}><X size={17} /></button>}
+    {extra ?? <button type="button" className={`quick mouse ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
     {t.kind === 'movie' && !extra && !t.watched && <button type="button" className="quick second" title="Mark watched" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={18} /></button>}
+    {actions.length > 0 && <button type="button" className="touch menu" aria-haspopup="dialog" aria-label={`Actions for ${t.title}`} onClick={() => setMenu(true)}><MoreHorizontal size={19} /></button>}
+    {menu && <Dialog title={t.title} className="sheet" onClose={() => setMenu(false)}><div className="actions">{actions.map(([icon, label, run]) => <button type="button" key={label} onClick={() => { setMenu(false); run(); }}>{icon}{label}</button>)}</div></Dialog>}
   </div>;
 }
 export const Grid = ({ items, extra, why }: { items: Title[]; extra?: (t: Title) => ReactNode; why?: (t: Title) => void }) => <div className="grid">{items.map((t) => <Card key={t.id} t={t} extra={extra?.(t)} why={why} />)}</div>;

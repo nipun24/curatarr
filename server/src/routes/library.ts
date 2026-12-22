@@ -5,7 +5,8 @@ import { addToInstance, getInstance, kindOf, pullLibrary, recordPush } from '../
 import { AppError, requireAdmin, requireUser } from '../auth.ts';
 import { catalogReady } from '../catalog/index.ts';
 import { all, get, now, tx } from '../db.ts';
-import { checkReferences, evaluate, Rules } from '../lists.ts';
+import { ageRatings, searchTags, TAG_TYPES } from '../facts.ts';
+import { checkReferences, countMatches, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
 import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
@@ -99,7 +100,16 @@ export default async function (app: FastifyInstance) {
     await ensureStreaming(r);
     return decorate(req.user!.id, evaluate(r, req.user!.id, size, (page - 1) * size));
   });
+  /** Apart from the titles, so that counting never holds them up. */
+  app.post('/discover/total', async (req) => {
+    const r = parse(Rules, (req.body as any)?.rules);
+    checkReferences(r, req.user!);
+    await ensureStreaming(r);
+    return { total: countMatches(r, req.user!.id) };
+  });
   app.get('/facets', async () => facets());
+  app.get('/tags', async (req) => { const q = parse(z.object({ type: z.enum(TAG_TYPES), q: z.string().max(100).default('') }), req.query); return searchTags(q.type, q.q); });
+  app.get('/age-ratings', async (req) => { const q = parse(z.object({ kind: Kind, country: z.string().regex(/^[A-Z]{2}$/) }), req.query); return ageRatings(q.kind, q.country); });
   app.get('/streaming', async (req) => choices(parse(z.object({ country: z.string().regex(/^[A-Z]{2}$/) }), req.query).country));
 
   /** Rows for tracking: what was searched for or, before anything is typed, what is most likely. Shows come with the episode that is up next. */
@@ -239,6 +249,8 @@ export default async function (app: FastifyInstance) {
     return { ok: true };
   });
   const Ids = z.array(z.number().int().positive()).min(1).max(5000);
+  app.post('/plays/remove', async (req) => { const { ids } = parse(z.object({ ids: Ids }), req.body); return { removed: tx(() => ids.reduce((n, id) => n + track.removePlays(req.user!.id, 'id', id), 0)) }; });
+  app.post('/plays/restore', async (req) => ({ restored: track.restorePlays(req.user!.id, parse(z.object({ ids: Ids }), req.body).ids) }));
   app.post('/episodes/watch', async (req) => {
     const b = parse(z.object({ ids: Ids, watchedAt: When }), req.body);
     return { changed: track.watchEpisodes(req.user!.id, b.ids, b.watchedAt ?? now()) };

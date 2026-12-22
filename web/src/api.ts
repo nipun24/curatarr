@@ -35,7 +35,12 @@ export interface Title {
   rating: number | null; votes: number; trend: number; watched: boolean; watchlist: boolean; dropped: boolean; myRating: number | null; library: 'available' | 'missing' | null;
 }
 export interface Episode { id: number; season: number; number: number; name: string | null; overview: string | null; runtime: number | null; airDate: string | null; aired: boolean; watchedAt?: string | null }
+export type TagType = 'keyword' | 'cast' | 'director' | 'studio' | 'franchise';
+/** TMDB's number for a keyword, person, studio or franchise, with its name. */
+export interface Tag { id: number; name: string }
+export type Tagged = Tag & { type: TagType };
 export type Condition =
+  | { field: TagType; op: 'any' | 'all' | 'none'; value: Tag[] }
   | { field: 'year' | 'rating' | 'votes' | 'runtime' | 'myRating' | 'plays'; op: 'gte' | 'lte' | 'eq'; value: number } | { field: 'genre' | 'language' | 'country' | 'type'; op: 'any' | 'all' | 'none'; value: string[] }
   | { field: 'title'; op: 'has' | 'not'; value: string } | { field: 'watched' | 'watchlist' | 'dropped' | 'library' | 'ended'; op: 'is'; value: boolean } | { field: 'lastWatched'; op: 'within' | 'before'; value: number } | { field: 'list'; op: 'in' | 'not'; value: number[] };
 export interface Group { match: 'all' | 'any'; rules: (Condition | Group)[] }
@@ -44,6 +49,7 @@ export interface Rules {
   kind: Kind; types: string[]; genresAny: string[]; genresAll: string[]; genresNone: string[]; languages: string[]; languagesNone: string[]; countries: string[]; countriesNone: string[];
   yearMin?: number | null; yearMax?: number | null; lastYears?: number | null; ratingMin?: number | null; ratingMax?: number | null; votesMin?: number | null; votesMax?: number | null; runtimeMin?: number | null; runtimeMax?: number | null;
   ended?: boolean | null; titleHas?: string | null; titleNot?: string | null; fromLists: number[]; inLists: number[]; notInLists: number[]; services: number[]; serviceCountry: string;
+  tags: Tagged[]; tagsNone: Tagged[]; certs: string[]; certCountry: string;
   hideWatched: boolean; hideDropped: boolean; hideInLibrary: boolean; hideWatchlisted: boolean; onlyWatchlisted: boolean; needsId: boolean; advanced?: Group | null; sort: string; ascending: boolean; limit: number;
 }
 export interface List {
@@ -53,7 +59,7 @@ export interface List {
 export interface Job { id: number; type: string; status: 'queued' | 'running' | 'done' | 'failed'; message: string | null; progress: number | null; error: string | null; result: any; createdAt: string; finishedAt: string | null }
 
 export const emptyRules = (kind: Kind): Rules => ({
-  kind, types: [], genresAny: [], genresAll: [], genresNone: [], languages: [], languagesNone: [], countries: [], countriesNone: [], fromLists: [], inLists: [], notInLists: [], services: [], serviceCountry: '',
+  kind, types: [], genresAny: [], genresAll: [], genresNone: [], languages: [], languagesNone: [], countries: [], countriesNone: [], fromLists: [], inLists: [], notInLists: [], services: [], serviceCountry: '', tags: [], tagsNone: [], certs: [], certCountry: '',
   hideWatched: false, hideDropped: false, hideInLibrary: false, hideWatchlisted: false, onlyWatchlisted: false, needsId: false, sort: 'trend', ascending: false, limit: 100,
 });
 

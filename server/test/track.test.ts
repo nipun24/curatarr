@@ -106,3 +106,24 @@ test('a show moves on one episode at a time, also when it was never opened', asy
   expect((await c.get('track')).json[0]).toMatchObject({ id: show, next: { season: 1, number: 1 } });
   expect((await c.get(`titles/${show}`)).json.next).toMatchObject({ season: 1, number: 1 });
 });
+
+test('viewings removed from the history can be put back as they were', async () => {
+  const dune = id('tt1160419'), show = id('tt0903747'), plays = () => t.all<any>('SELECT user_id, title_id, episode_id, watched_at, source, created_at, import_id FROM plays ORDER BY watched_at, title_id, episode_id');
+  const { addPlay } = await import('../src/tracking.ts');
+  const ep = t.get<any>('SELECT id FROM episodes WHERE title_id = ? LIMIT 1', show).id;
+  const me = t.get<any>("SELECT id FROM users ORDER BY id").id;
+  addPlay({ userId: me, titleId: dune, at: '2023-03-01T20:00:00Z', source: 'plex' });
+  addPlay({ userId: me, titleId: show, episodeId: ep, at: '2023-03-02T20:00:00Z', source: 'manual' });
+  const ids = t.all<any>("SELECT id FROM plays WHERE watched_at LIKE '2023-03-0%'").map((x) => x.id), before = plays();
+  expect((await c.post('plays/remove', { ids })).json).toEqual({ removed: 2 });
+  expect(plays()).toHaveLength(before.length - 2);
+  // Nobody else can bring them back into being.
+  const eve = t.client();
+  await c.post('users', { username: 'eve', password: 'another horse', role: 'user' });
+  await eve.post('auth/login', { username: 'eve', password: 'another horse' });
+  expect((await eve.post('plays/restore', { ids })).json).toEqual({ restored: 0 });
+  expect((await c.post('plays/restore', { ids })).json).toEqual({ restored: 2 });
+  expect(plays()).toEqual(before); // dates and sources too
+  expect((await c.post('plays/restore', { ids })).json).toEqual({ restored: 0 }); // once is enough
+  expect(t.all("SELECT 1 FROM removed_plays WHERE watched_at LIKE '2023-03-0%'")).toEqual([]);
+});

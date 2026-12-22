@@ -215,6 +215,22 @@ const migrations: string[] = [
   `,
   // Stored at sign-in but never read or shown.
   'ALTER TABLE sessions DROP COLUMN user_agent;',
+  `
+  -- Keywords, people, studios, franchises and age ratings, for filters. Read from TMDB again when needed, so backups leave them out.
+  -- Rules hold TMDB's numbers and names, never rows from here.
+  CREATE TABLE tags (type TEXT NOT NULL, id INTEGER NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL, uses INTEGER NOT NULL, PRIMARY KEY (type, id)) WITHOUT ROWID;
+  CREATE INDEX tags_uses ON tags(type, uses DESC);
+  CREATE TABLE title_tags (type TEXT NOT NULL, tag INTEGER NOT NULL, title_id INTEGER NOT NULL REFERENCES titles ON DELETE CASCADE, PRIMARY KEY (type, tag, title_id)) WITHOUT ROWID;
+  CREATE INDEX title_tags_title ON title_tags(title_id);
+  CREATE TABLE title_facts (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, certs TEXT NOT NULL, fetched_at TEXT NOT NULL);
+  `,
+  `
+  -- The rest of a removed viewing, so that Undo can put it back as it was. Empty for viewings removed before this.
+  ALTER TABLE removed_plays ADD COLUMN play_id INTEGER;
+  ALTER TABLE removed_plays ADD COLUMN source TEXT;
+  ALTER TABLE removed_plays ADD COLUMN created_at TEXT;
+  ALTER TABLE removed_plays ADD COLUMN import_id INTEGER;
+  `,
 ];
 
 export function openDb(file: string): Db {

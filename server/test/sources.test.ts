@@ -4,8 +4,8 @@ import { admin, boot, mock, seedCatalog } from './helpers.ts';
 let down = false, broken = '';
 const movie = (id: number, imdb: string, o: object = {}) => ({ id, imdb_id: imdb, overview: `About ${id}`, poster_path: `/${id}.jpg`, original_language: 'en', origin_country: ['US'], runtime: 100, ...o });
 const MOVIES = [movie(278, 'tt0111161'), movie(194, 'tt0211915', { original_language: 'fr', origin_country: ['FR', 'DE'] }), movie(438631, 'tt1160419', {
-  tagline: 'It begins', release_date: '2021-09-15', vote_average: 7.8, vote_count: 1000, production_companies: [{ name: 'Legendary' }],
-  credits: { cast: [{ name: 'Timothée Chalamet', character: 'Paul', profile_path: '/abc12.jpg' }, { name: 'Nobody', character: '', profile_path: '/../x' }], crew: [{ name: 'Denis Villeneuve', job: 'Director' }, { name: 'Denis Villeneuve', job: 'Screenplay' }, { name: 'Jon Spaihts', job: 'Screenplay' }] },
+  tagline: 'It begins', release_date: '2021-09-15', vote_average: 7.8, vote_count: 1000, production_companies: [{ id: 923, name: 'Legendary' }], belongs_to_collection: { id: 726871, name: 'Dune Collection' }, keywords: { keywords: [{ id: 818, name: 'based on novel or book' }, { id: 9951, name: 'alien' }] },
+  credits: { cast: [{ id: 1190668, name: 'Timothée Chalamet', character: 'Paul', profile_path: '/abc12.jpg' }, { name: 'Nobody', character: '', profile_path: '/../x' }], crew: [{ id: 137427, name: 'Denis Villeneuve', job: 'Director' }, { name: 'Denis Villeneuve', job: 'Screenplay' }, { name: 'Jon Spaihts', job: 'Screenplay' }] },
   release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: '' }, { certification: 'PG-13' }] }, { iso_3166_1: 'FR', release_dates: [{ certification: '' }] }] },
   videos: { results: [{ site: 'YouTube', type: 'Teaser', key: 'teaser1' }, { site: 'YouTube', type: 'Trailer', key: 'fanmade' }, { site: 'YouTube', type: 'Trailer', key: 'n9xhJrPXop4', official: true }] },
 }), movie(841, 'tt0087182', { original_language: 'cn' }), movie(5, 'tt7777777')];
@@ -18,7 +18,7 @@ const tmdb = await mock((r) => {
   if (broken && u.pathname.includes(broken)) return { status: 500, body: {} };
   const [, what, id] = u.pathname.split('/');
   if (what === 'movie') { const m = MOVIES.find((x) => x.id === Number(id)); return m && { body: m }; }
-  if (what === 'tv') { const s = SHOWS.find((x) => x.id === Number(id)); return s && { body: { id: s.id, status: 'Ended', overview: 'TMDB summary', poster_path: '/tv.jpg', original_language: 'en', origin_country: ['GB'], seasons: [], external_ids: { imdb_id: s.imdb, tvdb_id: s.tvdb } } }; }
+  if (what === 'tv') { const s = SHOWS.find((x) => x.id === Number(id)); return s && { body: { id: s.id, status: 'Ended', overview: 'TMDB summary', poster_path: '/tv.jpg', original_language: 'en', origin_country: ['GB'], seasons: [], created_by: [{ id: 66633, name: 'Vince Gilligan' }], networks: [{ id: 923, name: 'AMC' }], keywords: { results: [{ id: 9951, name: 'alien' }] }, content_ratings: { results: [{ iso_3166_1: 'US', rating: 'TV-MA' }] }, external_ids: { imdb_id: s.imdb, tvdb_id: s.tvdb } } }; }
   if (what === 'search') { const q = u.searchParams.get('query'); return { body: { results: q === 'Fabulous Amelie' ? [{ id: 194, title: 'Amélie', release_date: '2001-04-25', vote_count: 9 }] : q === 'Old Duna' ? [{ id: 841, title: 'Dune', release_date: '1984-12-14', vote_count: 9 }] : [] } }; }
   if (what === 'find') {
     const by = u.searchParams.get('external_source');
@@ -84,6 +84,51 @@ test('TMDB fills in and corrects IDs, languages and countries', async () => {
   await seedCatalog(t); // and the shipped map does not overwrite what TMDB said
   expect(row('tt0903747').countries).toBe('|GB|');
   expect(row('tt0386676')).toMatchObject({ tvdb_id: null, languages: '' });
+});
+
+test('lists can filter on keywords, people, studios, franchises and age ratings', async () => {
+  const names = async (rules: object) => { const r = await c.post('lists/preview', { rules }); expect(r.status, r.text).toBe(200); return r.json.items.map((x: any) => x.title).sort(); };
+  const tag = (type: string, id: number, name = 'x') => ({ type, id, name }), DUNE = [row('tt1160419').title];
+  const dune = { kind: 'movie', tags: [tag('keyword', 818)] };
+  expect(await names(dune)).toEqual(DUNE);
+  for (const [type, id] of [['cast', 1190668], ['director', 137427], ['studio', 923], ['franchise', 726871]] as const) expect(await names({ kind: 'movie', tags: [tag(type, id)] })).toEqual(DUNE);
+  expect(await names({ kind: 'movie', tags: [tag('keyword', 818), tag('keyword', 1)] })).toEqual(DUNE); // either keyword
+  expect(await names({ kind: 'movie', tags: [tag('keyword', 818), tag('cast', 1)] })).toEqual([]); // but a keyword and an actor both count
+  expect((await names({ kind: 'movie', tagsNone: [tag('director', 137427)] })).length).toBe((await names({ kind: 'movie' })).length - 1);
+  // A network and a company can share a number at TMDB.
+  expect(await names({ kind: 'show', tags: [tag('studio', 923)] })).toEqual([]);
+  expect(await names({ kind: 'show', tags: [tag('studio', -923)] })).toContain('Breaking Bad');
+  expect(await names({ kind: 'show', tags: [tag('director', 66633)], certs: ['TV-MA'], certCountry: 'US' })).toContain('Breaking Bad');
+  expect(await names({ kind: 'movie', certs: ['PG-13', 'R'], certCountry: 'US' })).toEqual(DUNE);
+  expect(await names({ kind: 'movie', certs: ['PG-13'], certCountry: 'GB' })).toEqual([]);
+  const all = (ids: number[]) => ({ kind: 'movie', advanced: { match: 'all', rules: [{ field: 'keyword', op: 'all', value: ids.map((id) => ({ id, name: `k${id}` })) }] } });
+  expect(await names(all([818, 9951]))).toEqual(DUNE);
+  expect(await names(all([818, 1]))).toEqual([]);
+
+  // The reasons name what the title really has.
+  const why = (await c.post('lists/explain', { titleId: row('tt1160419').id, rules: { kind: 'movie', tags: [tag('keyword', 1, 'heist')], certs: ['R'], certCountry: 'US' } })).json.reasons;
+  expect(why).toContainEqual({ text: 'Keyword includes heist', ok: false, actual: expect.stringContaining('alien') });
+  expect(why).toContainEqual({ text: 'Age rating in United States is R', ok: false, actual: 'PG-13' });
+
+  expect((await c.get('tags?type=director&q=villen')).json).toMatchObject({ items: [{ id: 137427, name: 'Denis Villeneuve', uses: 1 }], collecting: false });
+  expect((await c.get('tags?type=cast&q=timothee')).json.items[0].name).toBe('Timothée Chalamet'); // accents do not matter
+  expect((await c.get('tags?type=keyword')).json.items[0]).toMatchObject({ name: 'alien' }); // the most common first
+  expect((await c.get('tags?type=nonsense')).status).toBe(400);
+  expect((await c.post('discover/total', { rules: dune })).json).toEqual({ total: 1 });
+});
+
+test('titles matched before these filters existed are read once more', async () => {
+  const uses = () => t.get<any>("SELECT uses FROM tags WHERE type = 'keyword' AND id = 9951").uses, before = uses();
+  const forget = () => t.run('DELETE FROM title_facts WHERE title_id = ?', row('tt1160419').id);
+  forget();
+  expect((await match()).result).toMatchObject({ checked: 1, matched: 1 });
+  expect(uses()).toBe(before); // read twice, counted once
+  // One that cannot be read must not be tried again and again in the same run.
+  forget();
+  broken = '/movie/438631';
+  expect((await match()).result).toMatchObject({ checked: 0, failed: 1 });
+  broken = '';
+  expect((await match()).result.checked).toBe(0);
 });
 
 test('matching stops when TMDB is down, and carries on later', async () => {

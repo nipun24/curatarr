@@ -1,5 +1,6 @@
 import { config } from './config.ts';
 import { all, get, now, run, tx } from './db.ts';
+import { countMissing, FACT_PARTS, missingFacts, readFacts, skipFacts, storeFacts, wantsFacts, type Facts } from './facts.ts';
 import type { JobContext } from './jobs.ts';
 import { HttpError, json } from './net.ts';
 import { getSettings } from './settings.ts';
@@ -32,14 +33,15 @@ async function unless404<T>(p: Promise<T>): Promise<T | undefined> {
   try { return await p; } catch (e) { if (e instanceof HttpError && e.status === 404) return undefined; throw e; }
 }
 
-interface Described { tmdb: number; imdb: string | null; tvdb: number | null; overview: string | null; poster: string | null; languages: string; countries: string; status: string | null; runtime: number | null }
+interface Described { tmdb: number; imdb: string | null; tvdb: number | null; overview: string | null; poster: string | null; languages: string; countries: string; status: string | null; runtime: number | null; facts?: Facts }
 const pack = (xs: (string | null | undefined)[]) => { const a = [...new Set(xs.filter((x): x is string => !!x))].sort(); return a.length ? `|${a.join('|')}|` : ''; };
 const language = (l?: string) => (l === 'cn' ? 'zh' : l === 'xx' ? undefined : l); // TMDB's own codes for Cantonese and for no language
 
 /** Finds a title on TMDB. A stored ID is only trusted while TMDB agrees that it belongs to the same IMDb title. */
 async function lookUp(t: Title): Promise<Described | undefined> {
-  const movie = t.kind === 'movie';
-  const byId = (id: number) => unless404(tmdb(movie ? `/movie/${id}` : `/tv/${id}?append_to_response=external_ids`));
+  const movie = t.kind === 'movie', more = wantsFacts(t);
+  const parts = more ? FACT_PARTS[t.kind] : movie ? '' : 'external_ids';
+  const byId = (id: number) => unless404(tmdb(`/${movie ? 'movie' : 'tv'}/${id}${parts && `?append_to_response=${parts}`}`));
   const imdbOf = (x: any): string | undefined => (movie ? x.imdb_id : x.external_ids?.imdb_id) || undefined;
   let r = t.tmdb_id ? await byId(t.tmdb_id) : undefined;
   if (r && t.imdb_id && imdbOf(r) && imdbOf(r) !== t.imdb_id) r = undefined;
@@ -54,6 +56,7 @@ async function lookUp(t: Title): Promise<Described | undefined> {
     tmdb: r.id, imdb: imdb && /^tt\d+$/.test(imdb) ? imdb : null, tvdb: movie ? null : r.external_ids?.tvdb_id || null,
     overview: r.overview || null, poster: tmdbPoster(r.poster_path), languages: pack([language(r.original_language)]),
     countries: pack(r.origin_country?.length ? r.origin_country : (r.production_countries ?? []).map((c: any) => c.iso_3166_1)), status: movie ? null : r.status || null, runtime: r.runtime || null,
+    facts: more ? readFacts(r, t.kind) : undefined,
   };
 }
 /** A TVDB ID is certain when the show is in Sonarr, when its episodes came from it, or when it is all that identifies the title. */
@@ -80,6 +83,7 @@ function store(t: Title, { found: d, tvdb }: Answer) {
     languages = @languages, countries = @countries, tmdb_synced_at = @at,
     meta_source = CASE WHEN kind = 'movie' AND @tmdb IS NOT NULL THEN 'TMDB' ELSE meta_source END, meta_refreshed_at = CASE WHEN kind = 'movie' AND @tmdb IS NOT NULL THEN @at ELSE meta_refreshed_at END WHERE id = @id`,
     { tmdb: d?.tmdb ?? null, tvdb, imdb: d?.imdb ?? null, overview: d?.overview ?? null, poster: d?.poster ?? null, runtime: d?.runtime ?? null, languages: d?.languages ?? '', countries: d?.countries ?? '', at: now(), id: t.id });
+  if (d?.facts || !d) storeFacts(t.id, d?.facts);
 }
 /** Fetches one title from TMDB and saves it. */
 export async function describe(t: Title): Promise<Described | undefined> {
@@ -125,7 +129,7 @@ const before = (days: number) => new Date(Date.now() - days * DAY).toISOString()
  * Each title is marked as it is done, so a restart carries on from the same place.
  */
 export async function matchTitles(c: JobContext) {
-  const { n: waiting } = get<{ n: number }>('SELECT count(*) n FROM titles WHERE tmdb_synced_at IS NULL')!;
+  const waiting = get<{ n: number }>('SELECT count(*) n FROM titles WHERE tmdb_synced_at IS NULL')!.n + countMissing();
   const next = () => {
     for (const [sql, ...p] of [
       ['SELECT * FROM titles WHERE tmdb_synced_at IS NULL AND id IN (SELECT title_id FROM user_titles UNION SELECT title_id FROM plays UNION SELECT title_id FROM list_items) LIMIT ?'],
@@ -137,7 +141,7 @@ export async function matchTitles(c: JobContext) {
       const rows = all<Title>(sql, ...p, CHUNK);
       if (rows.length) return rows;
     }
-    return [];
+    return missingFacts(CHUNK);
   };
   let done = 0, matched = 0, failed = 0, streak = 0;
   for (let rows = next(); rows.length; rows = next()) {
@@ -157,7 +161,7 @@ export async function matchTitles(c: JobContext) {
     }));
     tx(() => {
       for (const [t, a] of found) { store(t, a); if (a.found) matched++; }
-      for (const t of later) run('UPDATE titles SET tmdb_synced_at = ? WHERE id = ?', before(KEEP_DAYS - 1), t.id); // again tomorrow
+      for (const t of later) { run('UPDATE titles SET tmdb_synced_at = ? WHERE id = ?', before(KEEP_DAYS - 1), t.id); skipFacts(t.id); } // again tomorrow
     });
     if (stop) throw stop;
     done += found.length; failed += later.length;

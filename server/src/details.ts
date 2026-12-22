@@ -1,5 +1,6 @@
 import { instances, lookup } from './arr.ts';
 import { get, run } from './db.ts';
+import { certificates } from './facts.ts';
 import { errText, log } from './log.ts';
 import { plex, plexKey } from './plex.ts';
 import { describe, hasTmdb, tmdb } from './sources.ts';
@@ -31,17 +32,12 @@ async function fromTmdb(t: Title): Promise<About | undefined> {
   const movie = t.kind === 'movie';
   const r = await tmdb(movie ? `/movie/${t.tmdb_id}?append_to_response=credits,release_dates,videos` : `/tv/${t.tmdb_id}?append_to_response=aggregate_credits,content_ratings,videos`);
   const credits = (movie ? r.credits : r.aggregate_credits) ?? {};
-  const certificates: Record<string, string> = {};
-  for (const x of (movie ? r.release_dates : r.content_ratings)?.results ?? []) {
-    const c = movie ? x.release_dates?.find((d: any) => d.certification)?.certification : x.rating;
-    if (c) certificates[x.iso_3166_1] = c;
-  }
   const videos = ((r.videos?.results ?? []) as any[]).filter((v) => v.site === 'YouTube' && v.type === 'Trailer' && /^[\w-]{5,20}$/.test(v.key));
   return {
     tagline: r.tagline || null, released: (movie ? r.release_date : r.first_air_date) || null, tmdbRating: r.vote_count ? r.vote_average : null, tmdbVotes: r.vote_count ?? 0,
     directors: movie ? names(credits.crew?.filter((c: any) => c.job === 'Director')) : [], creators: names(r.created_by),
     writers: movie ? names(credits.crew?.filter((c: any) => ['Screenplay', 'Writer', 'Story'].includes(c.job))) : [],
-    companies: names(movie ? r.production_companies : r.networks), certificates,
+    companies: names(movie ? r.production_companies : r.networks), certificates: certificates(r, movie),
     trailer: (videos.find((v) => v.official) ?? videos[0])?.key ?? null,
     cast: (credits.cast ?? []).slice(0, 15).map((c: any) => {
       const photo = c.profile_path?.replace(/^\//, '');

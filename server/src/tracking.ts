@@ -29,9 +29,23 @@ export function addPlay(p: PlayInput): boolean {
 export function removePlays(userId: number, where: 'id' | 'title_id' | 'episode_id', value: number): number {
   return tx(() => {
     const at = now();
-    run(`INSERT INTO removed_plays SELECT p.user_id, p.title_id, e.season, e.number, p.watched_at, ? FROM plays p LEFT JOIN episodes e ON e.id = p.episode_id WHERE p.user_id = ? AND p.${where} = ?`, at, userId, value);
+    run(`INSERT INTO removed_plays (user_id, title_id, season, number, watched_at, removed_at, play_id, source, created_at, import_id) SELECT p.user_id, p.title_id, e.season, e.number, p.watched_at, ?, p.id, p.source, p.created_at, p.import_id FROM plays p LEFT JOIN episodes e ON e.id = p.episode_id WHERE p.user_id = ? AND p.${where} = ?`, at, userId, value);
     return run(`DELETE FROM plays WHERE user_id = ? AND ${where} = ?`, userId, value).changes;
   });
+}
+
+/** Puts removed viewings back with their date and source. Numbers of removed viewings can be given out again, so the last removal counts. */
+export function restorePlays(userId: number, ids: number[]): number {
+  return tx(() => ids.filter((id) => {
+    const r = get<any>('SELECT rowid, * FROM removed_plays WHERE user_id = ? AND play_id = ? ORDER BY removed_at DESC, rowid DESC LIMIT 1', userId, id);
+    if (!r) return false;
+    const ep = r.season === null ? null : get<{ id: number }>('SELECT id FROM episodes WHERE title_id = ? AND season = ? AND number = ?', r.title_id, r.season, r.number)?.id;
+    if (ep === undefined) return false; // the episode is gone from the catalogue
+    run('DELETE FROM removed_plays WHERE rowid = ?', r.rowid);
+    if (get('SELECT 1 FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS ? AND watched_at = ?', userId, r.title_id, ep, r.watched_at)) return true;
+    run('INSERT INTO plays (user_id, title_id, episode_id, watched_at, source, created_at, import_id) VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM imports WHERE id = ?))', userId, r.title_id, ep, r.watched_at, r.source, r.created_at, r.import_id);
+    return true;
+  }).length);
 }
 
 interface StatePatch { watchlist?: boolean; followed?: boolean; dropped?: boolean; rating?: number | null }

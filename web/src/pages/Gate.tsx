@@ -2,10 +2,11 @@ import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { client, post } from '../api.ts';
 import type { AuthState } from '../main.tsx';
-import { Field } from '../ui.tsx';
+import { Field, usePageName } from '../ui.tsx';
 
 export function Gate({ state }: { state: AuthState }) {
   const setup = state.needsSetup;
+  usePageName(setup ? 'Set up' : 'Sign in');
   const [username, setU] = useState(''), [password, setP] = useState('');
   const [problem] = useState(() => new URLSearchParams(location.search).get('error'));
   const go = useMutation({

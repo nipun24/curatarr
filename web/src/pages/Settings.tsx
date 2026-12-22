@@ -3,13 +3,14 @@ import { LogOut } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
-import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, useAct, Version } from '../ui.tsx';
+import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, Seg, useAct, usePageName, Version } from '../ui.tsx';
 
 const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['system', 'System']];
 export function Settings({ user, onLeave }: { user: User; onLeave: () => void }) {
   const { tab = 'profile' } = useParams();
   const admin = user.role === 'admin';
   const at = admin ? tab : 'profile';
+  usePageName(at === 'profile' ? 'Settings' : `${TABS.find(([t]) => t === at)?.[1] ?? 'Settings'} settings`);
   return <><Head title="Settings"><Link className="btn quiet" to="/import">Import</Link><button className="btn quiet" onClick={onLeave}><LogOut size={16} />Sign out</button></Head>
     {admin && <div className="seg" style={{ marginBottom: 28 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/settings/${t}`} className={() => (t === at ? 'active' : '')}>{l}</NavLink>)}</div>}
     <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'system' ? <System /> : <Profile />}</div><p className="small soft" style={{ marginTop: 28 }}>Curatarr <Version /></p></>;
@@ -21,6 +22,13 @@ const useAuth = () => client.getQueryData<{ oidc: { name: string } | null; local
 function Profile() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api('me') });
   return <Load q={me}>{(m) => <ProfileForm m={m} />}</Load>;
+}
+const THEME = 'curatarr.theme';
+/** Kept in the browser, as a phone and a desk by the window may want different ones. */
+function Appearance() {
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem(THEME) ?? 'auto'; } catch { return 'auto'; } });
+  const choose = (t: string) => { try { if (t === 'auto') localStorage.removeItem(THEME); else localStorage.setItem(THEME, t); } catch { /* private window */ } setTheme(t); dispatchEvent(new Event('storage')); };
+  return <div className="panel stack"><h2>Appearance</h2><div><Seg label="Theme" value={theme} options={[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']]} onChange={choose} /></div><p className="small soft">Automatic follows this device. The choice counts for this browser only.</p></div>;
 }
 function ProfileForm({ m }: { m: any }) {
   const auth = useAuth();
@@ -34,6 +42,7 @@ function ProfileForm({ m }: { m: any }) {
   const revoke = useAct(() => del('me/api-key'), () => { setKey(''); say('The API key no longer works'); });
   return <>
     <Form onSubmit={() => save.mutate()} busy={save.isPending}><h2>{m.username}</h2><Field label="Display name"><input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field></Form>
+    <Appearance />
     <div className="panel stack"><h2>Suggestions</h2><Check_ label="Suggest things to watch on Home" value={m.suggestions} onChange={(v) => suggest.mutate(v)} /><p className="small soft">Chosen from what you watch, on this server. If a TMDB key is set, TMDB is asked which titles go with your favourites. It sees those titles, but not your name, dates or ratings.</p>{m.rejected > 0 && <div><button className="btn" onClick={() => again.mutate()}>Allow the {num(m.rejected)} you turned down</button></div>}</div>
     {auth?.localLogin && <Form onSubmit={() => change.mutate()} busy={change.isPending} label={m.hasPassword ? 'Change password' : 'Set password'}><h2>Password</h2>{m.hasPassword && <Field label="Current password"><input type="password" required autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ current: e.target.value })} /></Field>}<Field label="New password" hint="At least 10 characters."><input type="password" required minLength={10} autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ password: e.target.value })} /></Field></Form>}
     {auth?.oidc && <div className="panel stack"><h2>{auth.oidc.name}</h2><p className="soft">{m.identities.length ? 'This account is linked. You can sign in either way.' : 'Link it to sign in to this account without a password.'}</p>{!m.identities.length && <div><a className="btn" href="/api/v1/auth/oidc/link">Link {auth.oidc.name}</a></div>}</div>}

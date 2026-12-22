@@ -3,7 +3,7 @@ import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ExternalLink, ListPlu
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode } from '../api.ts';
-import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, useTrack } from '../ui.tsx';
+import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
 
 export function TitlePage() {
   const { id } = useParams();
@@ -14,6 +14,7 @@ const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sor
 const mark = (e: Episode) => (e.watchedAt ? 'w' : e.aired ? 'a' : 'u');
 
 function Detail({ t }: { t: any }) {
+  usePageName(t.year ? `${t.title} (${t.year})` : t.title);
   const [dialog, setDialog] = useState<'list' | 'when' | 'clear' | null>(null);
   const state = useAct((p: object) => put(`titles/${t.id}/state`, p));
   const reload = useAct(() => post(`titles/${t.id}/refresh`), (r) => say(`Updated from ${r.source}`));
@@ -111,8 +112,8 @@ function Photo({ name, photo }: { name: string; photo: string | null }) {
   return <div className="photo">{photo && !bad ? <img src={`/api/v1/cast/${photo}`} alt="" loading="lazy" onError={() => setBad(true)} /> : <span aria-hidden>{name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('')}</span>}</div>;
 }
 function Plays({ plays }: { plays: any[] }) {
-  const remove = useAct((id: number) => del(`plays/${id}`), 'Viewing removed');
-  return <div className="rows">{plays.map((p) => <div key={p.id}><span className="grow num">{fmtDate(p.watchedAt)}</span><span className="small soft">{p.source}</span><button className="btn quiet" onClick={() => remove.mutate(p.id)}>Remove</button></div>)}</div>;
+  const remove = useRemovePlays();
+  return <div className="rows">{plays.map((p) => <div key={p.id}><span className="grow num">{fmtDate(p.watchedAt)}</span><span className="small soft">{p.source}</span><button className="btn quiet" onClick={() => remove.mutate([p.id])}>Remove</button></div>)}</div>;
 }
 function Seasons({ eps }: { eps: Episode[] }) {
   const watch = useAct((ids: number[]) => post('episodes/watch', { ids }), (r, ids) => {
