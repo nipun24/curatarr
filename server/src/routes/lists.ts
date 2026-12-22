@@ -5,7 +5,7 @@ import { AppError, requireAdmin, requireUser } from '../auth.ts';
 import { randomToken } from '../crypto.ts';
 import { all, get, now, run, tx } from '../db.ts';
 import { appendToList } from '../importers/apply.ts';
-import { checkReferences, contentsOf, countMatches, evaluate, explain, getList, itemsOf, refreshList, replaceItems, Rules, sources, type List } from '../lists.ts';
+import { checkReferences, contentsOf, countMatches, evaluate, explain, findInList, getList, itemsOf, refreshList, replaceItems, Rules, sources, type List } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { errText } from '../log.ts';
 import { decorate } from './library.ts';
@@ -88,9 +88,10 @@ export default async function (app: FastifyInstance) {
   });
   app.get('/lists/:id', async (req) => {
     const l = getList(idOf(req.params), req.user!);
-    const { page } = parse(z.object({ page: z.coerce.number().int().min(1).default(1) }), req.query);
+    const { page, q } = parse(z.object({ page: z.coerce.number().int().min(1).default(1), q: z.string().trim().max(200).default('') }), req.query);
+    const hits = q ? findInList(l.id, q, 120, (page - 1) * 120) : undefined;
     return {
-      ...view(l, req.user!.id), titles: decorate(req.user!.id, itemsOf(l.id, 120, (page - 1) * 120)),
+      ...view(l, req.user!.id), titles: decorate(req.user!.id, hits?.titles ?? itemsOf(l.id, 120, (page - 1) * 120)), found: hits?.found ?? null,
       targets: req.user!.role === 'admin' ? all('SELECT lt.instance_id instanceId, lt.max_per_run maxPerRun, i.name FROM list_targets lt JOIN arr_instances i ON i.id = lt.instance_id WHERE lt.list_id = ?', l.id) : [],
     };
   });

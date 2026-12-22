@@ -6,7 +6,7 @@ import { api, del, emptyRules, fmtAgo, num, post, put, type Kind, type List, typ
 import { hasUnfinished } from '../Advanced.tsx';
 import { Filters, forServer, merge, switchKind } from '../RuleEditor.tsx';
 import { Why } from '../Why.tsx';
-import { Check_, Confirm, Copy, Dialog, Empty, Field, Grid, Head, Load, Poster, say, sayError, Seg, useAct, useDebounced, useLists } from '../ui.tsx';
+import { Check_, Confirm, Copy, Dialog, Empty, Field, Grid, Head, Load, Poster, say, sayError, Seg, useAct, useDebounced, useKept, useLists } from '../ui.tsx';
 
 const MODES: Record<string, string> = { smart: 'Smart', static: 'Manual', remote: 'Linked' };
 const what = (l: List) => `${num(l.items)} ${l.kind === 'movie' ? 'movies' : 'shows'}`;
@@ -71,7 +71,9 @@ export function ListPage({ user }: { user: User }) {
   const { id } = useParams();
   const nav = useNavigate();
   const [dialog, setDialog] = useState<'delete' | 'connect' | null>(null);
-  const q = useInfiniteQuery({ queryKey: ['list', id], queryFn: ({ pageParam }) => api<List & { titles: Title[] }>(`lists/${id}?page=${pageParam}`), initialPageParam: 1, getNextPageParam: (l, p) => (p.length * 120 < l.items ? p.length + 1 : undefined) });
+  const [find, setFind] = useKept(`list.${id}.find`, ''), term = useDebounced(find.trim(), 200);
+  const q = useInfiniteQuery({ queryKey: ['list', id, term], queryFn: ({ pageParam }) => api<List & { titles: Title[]; found: number | null }>(`lists/${id}?${new URLSearchParams({ page: String(pageParam), q: term })}`), initialPageParam: 1, getNextPageParam: (l, p) => (p.length * 120 < (l.found ?? l.items) ? p.length + 1 : undefined),
+    placeholderData: (was, of) => (of?.queryKey[1] === id ? was : undefined) }); // while typing, but never another list's titles
   const [why, setWhy] = useState<Title>();
   const again = useAct(() => post(`lists/${id}/refresh`), 'List refreshed');
   const gone = useAct(() => del(`lists/${id}`), () => { say('List deleted'); nav('/lists'); });
@@ -84,7 +86,8 @@ export function ListPage({ user }: { user: User }) {
         <a className="btn" href={`/api/v1/lists/${l.id}/export.csv`}>CSV</a>{l.mine && <button className="btn icon danger" aria-label="Delete" onClick={() => setDialog('delete')}><Trash2 size={17} /></button>}
       </Head>
       {l.error && <div className="notice err">The last refresh failed, so this shows the earlier contents. {l.error}</div>}
-      {l.titles.length ? <Grid items={d.pages.flatMap((p) => p.titles)} why={l.mine && l.mode === 'smart' ? setWhy : undefined} extra={l.mine && l.mode === 'static' ? (t) => <button className="quick" aria-label={`Remove ${t.title}`} onClick={() => remove.mutate(t)}><X size={17} /></button> : undefined} /> : <Empty title="This list is empty" text={l.mode === 'static' ? 'Open any title and choose “Add to list”.' : 'No titles fit the rules at the moment.'} />}
+      {l.items > 0 && <div className="row in-list"><input type="search" aria-label="Search this list" placeholder="Search this list" value={find} onChange={(e) => setFind(e.target.value)} /><span className="small soft" aria-live="polite">{l.found !== null && `${num(l.found)} of ${what(l)}`}</span></div>}
+      {l.titles.length ? <Grid items={d.pages.flatMap((p) => p.titles)} why={l.mine && l.mode === 'smart' ? setWhy : undefined} extra={l.mine && l.mode === 'static' ? (t) => <button className="quick" aria-label={`Remove ${t.title}`} onClick={() => remove.mutate(t)}><X size={17} /></button> : undefined} /> : l.found === 0 ? <Empty title="Not in this list" text="Check the spelling, or clear the search to see everything." /> : <Empty title="This list is empty" text={l.mode === 'static' ? 'Open any title and choose “Add to list”.' : 'No titles fit the rules at the moment.'} />}
       {q.hasNextPage && <div className="more"><button className="btn" onClick={() => void q.fetchNextPage()}>Show more</button></div>}
       {dialog === 'delete' && <Confirm title={`Delete ${l.name}?`} text="Sonarr and Radarr stop receiving it. Titles they already added stay where they are." action="Delete list" onYes={() => gone.mutate()} onClose={() => setDialog(null)} />}
       {why && <Why titleId={why.id} listId={l.id} onClose={() => setWhy(undefined)} />}

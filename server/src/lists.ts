@@ -5,7 +5,7 @@ import { all, get, now, run, tx } from './db.ts';
 import { TAG_TYPES, type TagType } from './facts.ts';
 import { errText } from './log.ts';
 import { readAddress } from './remote.ts';
-import type { Kind, Title } from './titles.ts';
+import { norm, type Kind, type Title } from './titles.ts';
 
 const words = z.array(z.string().regex(/^[\p{L}\p{N} _-]{1,40}$/u)).max(60).default([]);
 const opt = (min: number, max: number) => z.number().min(min).max(max).nullish();
@@ -313,6 +313,12 @@ export async function refreshAll(progress: (m: string, f?: number) => void) {
 
 export const itemsOf = (listId: number, limit = 10_000, offset = 0) =>
   all<Title>('SELECT t.* FROM list_items li JOIN titles t ON t.id = li.title_id WHERE li.list_id = ? ORDER BY li.position LIMIT ? OFFSET ?', listId, limit, offset);
+
+/** Titles in a list by part of their name, in either language. */
+export function findInList(listId: number, q: string, limit: number, offset: number): { found: number; titles: Title[] } {
+  const from = "FROM list_items li JOIN titles t ON t.id = li.title_id WHERE li.list_id = @id AND (instr(t.norm, @q) > 0 OR instr(t.norm_original, @q) > 0)", p = { id: listId, q: norm(q) };
+  return { found: get<{ n: number }>(`SELECT count(*) n ${from}`, p)!.n, titles: all<Title>(`SELECT t.* ${from} ORDER BY li.position LIMIT @limit OFFSET @offset`, { ...p, limit, offset }) };
+}
 
 export function getList(id: number, user: User, write = false): List {
   const l = get<List>('SELECT * FROM lists WHERE id = ?', id);

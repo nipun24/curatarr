@@ -436,3 +436,15 @@ test('a list can change between movies and shows', async () => {
   await c.del(`lists/${manual.id}/items/${id('tt1160419')}`);
   expect((await c.put(`lists/${manual.id}`, { name: 'Mine', kind: 'show' })).json.kind).toBe('show');
 });
+
+test('a saved list can be searched by title', async () => {
+  const l = (await c.post('lists', { name: 'Searchable', mode: 'static', kind: 'movie' })).json;
+  for (const x of ['tt0211915', 'tt1160419', 'tt0111161']) await c.post(`lists/${l.id}/items`, { titleId: id(x) });
+  const find = async (q: string) => { const r = (await c.get(`lists/${l.id}?${new URLSearchParams({ q })}`)).json; return [r.found, r.items, r.titles.map((t: any) => t.title)]; };
+  expect(await find('AMELIE')).toEqual([1, 3, ['Amélie']]);
+  expect(await find('fabuleux')).toEqual([1, 3, ['Amélie']]); // its original title
+  expect(await find('the shaw')).toEqual([1, 3, ['The Shawshank Redemption']]);
+  expect(await find('nothing')).toEqual([0, 3, []]);
+  expect((await find(''))[0]).toBeNull();
+  await c.del(`lists/${l.id}`);
+});

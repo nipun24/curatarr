@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- A saved list can be searched by title.
+
 ## 1.5.0
 
 - Popular lists take the place of the streaming filter. Pick any number of charts, public lists and streaming services, each with its own country, such as Netflix in the US with Sony LIV in India. Lists that used a streaming service are converted.
