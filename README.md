@@ -61,7 +61,7 @@ docker run -d --name curatarr --restart unless-stopped -p 8484:8484 -e PUID=1000
 
 ### First start
 
-Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 300 MB and builds its catalogue, which takes a few minutes. Allow 1 GB of disk space and 1 GB of memory.
+Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 300 MB and builds its catalogue, which takes a few minutes. Allow 2.5 GB of disk space and 1 GB of memory.
 
 Then add your TMDB and TVDB keys under Settings, Services.
 
@@ -85,7 +85,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag | What you get |
 | --- | --- |
 | `latest` | The newest build of the main branch |
-| `1.4.0`, `1.4` | A fixed release |
+| `1.4.1`, `1.4` | A fixed release |
 | `sha-…` | One exact build, to go back to |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.

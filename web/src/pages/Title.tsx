@@ -7,7 +7,7 @@ import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Sta
 
 export function TitlePage() {
   const { id } = useParams();
-  const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`), refetchInterval: (x) => ((x.state.data as any)?.refreshing ? 1500 : false) });
+  const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`), refetchInterval: (x) => ((x.state.data as any)?.refreshing ? 600 : false) });
   return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} />}</Load>;
 }
 const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));

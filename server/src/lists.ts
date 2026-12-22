@@ -223,7 +223,9 @@ function order(r: Rules): { by: string; params: unknown[] } {
 
 export function evaluate(r: Rules, userId: number, limit = r.limit, offset = 0): Title[] {
   const { where, params } = compile(r, userId), o = order(r);
-  return all<Title>(`SELECT t.* FROM titles t WHERE ${where} ORDER BY ${o.by} LIMIT ? OFFSET ?`, ...params, ...o.params, limit, offset);
+  // Only the numbers first: that much the indexes can answer without reading a single whole row.
+  const ids = all<{ id: number }>(`SELECT t.id FROM titles t WHERE ${where} ORDER BY ${o.by} LIMIT ? OFFSET ?`, ...params, ...o.params, limit, offset);
+  return ids.map((x) => get<Title>('SELECT * FROM titles WHERE id = ?', x.id)!);
 }
 export function countMatches(r: Rules, userId: number): number {
   const { where, params } = compile(r, userId);

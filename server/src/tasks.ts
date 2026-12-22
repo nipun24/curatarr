@@ -1,4 +1,5 @@
 import { instances, syncArr } from './arr.ts';
+import { getAhead } from './ahead.ts';
 import { createBackup } from './backup.ts';
 import { catalogReady, runRefresh } from './catalog/index.ts';
 import { applyJob, readJob, tidyImports, traktJob } from './importers/index.ts';
@@ -22,7 +23,8 @@ export function registerJobs() {
     return r;
   } });
   defineJob('shows.refresh', { label: 'Update episodes', everyMinutes: 6 * 60, handler: (_p, c) => refreshTracked(c.progress) });
-  defineJob('suggestions', { label: 'Choose suggestions', everyMinutes: 24 * 60, enabled: catalogReady, handler: (_p, c) => suggestAll(c) });
+  defineJob('suggestions', { label: 'Choose suggestions', everyMinutes: 24 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await suggestAll(c); enqueue('ahead'); return r; } });
+  defineJob('ahead', { label: 'Fetch posters and details ahead', everyMinutes: 6 * 60, enabled: catalogReady, handler: (_p, c) => getAhead(c) });
   defineJob('backup', { label: 'Back up', everyMinutes: 24 * 60, handler: async () => { tidyImports(); return createBackup(); } });
 
   defineJob('import.read', { label: 'Read an import', handler: readJob });

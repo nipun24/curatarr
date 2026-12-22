@@ -1,4 +1,6 @@
+import { countChoices } from './ahead.ts';
 import { buildApp } from './app.ts';
+import { catalogReady } from './catalog/index.ts';
 import { config, ensureDirs } from './config.ts';
 import { loadKey } from './crypto.ts';
 import { db, initDb } from './db.ts';
@@ -17,6 +19,7 @@ try {
   await app.listen({ port: config.port, host: config.host });
   log.info('Curatarr is running', { version: config.version, port: config.port, dataDir: config.dataDir });
   if (config.backgroundJobs) startJobs();
+  setTimeout(() => { if (catalogReady()) void countChoices(); }, 2000).unref();
 
   let closing = false;
   const shutdown = async (signal: string) => {

@@ -174,7 +174,7 @@ export async function refreshTracked(progress: (m: string, f?: number) => void) 
 }
 
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-let slots = 4;
+let slots = 12;
 const waiting: (() => void)[] = [];
 async function limited<T>(fn: () => Promise<T>): Promise<T> {
   if (slots > 0) slots--; else await new Promise<void>((r) => waiting.push(r));

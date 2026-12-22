@@ -5,7 +5,7 @@ import { addToInstance, getInstance, kindOf, pullLibrary, recordPush } from '../
 import { AppError, requireAdmin, requireUser } from '../auth.ts';
 import { catalogReady } from '../catalog/index.ts';
 import { all, get, now, tx } from '../db.ts';
-import { ageRatings, searchTags, TAG_TYPES } from '../facts.ts';
+import { ageRatings, facets, searchTags, TAG_TYPES } from '../facts.ts';
 import { checkReferences, countMatches, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
@@ -193,7 +193,7 @@ export default async function (app: FastifyInstance) {
     if (stale && (t.kind === 'show' || canDescribeMovies())) {
       const work = (t.kind === 'show' ? refreshShowOnce(t) : refreshMovieOnce(t)).catch(() => {});
       // Wait a moment for a first visit. A slow source must not hold up the page, which asks again while `refreshing` is true.
-      await Promise.race([work, new Promise((r) => setTimeout(r, t.meta_refreshed_at ? 0 : 4000))]);
+      await Promise.race([work, new Promise((r) => setTimeout(r, t.meta_refreshed_at ? 0 : 300))]);
       t = getTitle(t.id);
     }
     const episodes = t.kind === 'show' ? all<track.Episode & { last: string | null }>('SELECT e.*, (SELECT max(watched_at) FROM plays p WHERE p.user_id = ? AND p.title_id = e.title_id AND p.episode_id = e.id) last FROM episodes e WHERE e.title_id = ? ORDER BY e.season, e.number', uid, t.id) : [];
@@ -282,17 +282,4 @@ export default async function (app: FastifyInstance) {
     });
     return recorded;
   });
-}
-
-let cached: { at: number; value: unknown } | undefined;
-function facets() {
-  if (cached && Date.now() - cached.at < 3600_000) return cached.value;
-  const tally = (col: string) => {
-    const n = new Map<string, number>();
-    for (const r of all<{ v: string; c: number }>(`SELECT ${col} v, count(*) c FROM titles WHERE votes >= 500 AND ${col} <> '' GROUP BY ${col}`)) for (const x of r.v.split('|')) if (x) n.set(x, (n.get(x) ?? 0) + r.c);
-    return [...n].sort((a, b) => b[1] - a[1]).map(([x]) => x);
-  };
-  const value = { genres: tally('genres').sort(), languages: tally('languages'), countries: tally('countries') };
-  if (value.genres.length) cached = { at: Date.now(), value };
-  return value;
 }

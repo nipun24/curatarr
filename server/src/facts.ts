@@ -68,10 +68,10 @@ export function searchTags(type: TagType, q: string) {
   return { items: rows, collecting: !!get("SELECT 1 FROM jobs WHERE type = 'titles.match' AND status IN ('queued', 'running')") };
 }
 
-let cached: { at: number; by: Map<string, Map<string, number>> } | undefined;
+let rated: Map<string, Map<string, number>> | undefined;
 /** The age ratings used in a country, and the countries that have any. */
-export function ageRatings(kind: Kind, country: string) {
-  if (!cached || Date.now() - cached.at > 600_000) {
+export function ageRatings(kind: Kind, country: string, again = false) {
+  if (!rated || again) {
     const by = new Map<string, Map<string, number>>();
     for (const r of all<{ kind: Kind; certs: string }>("SELECT t.kind, f.certs FROM title_facts f JOIN titles t ON t.id = f.title_id WHERE f.certs <> ''")) {
       for (const x of r.certs.split('|')) if (x) {
@@ -79,14 +79,28 @@ export function ageRatings(kind: Kind, country: string) {
         m.set(x.slice(3), (m.get(x.slice(3)) ?? 0) + 1);
       }
     }
-    cached = by.size ? { at: Date.now(), by } : undefined;
-    if (!cached) return { countries: [], ratings: [] };
+    if (!by.size) return { countries: [], ratings: [] };
+    rated = by;
   }
-  const by = cached.by, found = [...(by.get(kind + country) ?? [])], most = Math.max(0, ...found.map(([, n]) => n));
+  const by = rated, found = [...(by.get(kind + country) ?? [])], most = Math.max(0, ...found.map(([, n]) => n));
   const ORDER = ['G', 'TV-Y', 'TV-Y7', 'TV-G', 'PG', 'TV-PG', 'PG-13', 'TV-14', 'R', 'TV-MA', 'NC-17', 'NR'];
   const at = (x: string) => { const i = ORDER.indexOf(x); return i < 0 ? 99 : i; };
   return {
     countries: [...by].filter(([k, m]) => k.startsWith(kind) && [...m.values()].reduce((a, b) => a + b, 0) >= 20).map(([k]) => k.slice(kind.length)).sort(),
     ratings: found.filter(([, n]) => n >= most / 500).map(([x]) => x).sort((a, b) => at(a) - at(b) || a.localeCompare(b, 'en', { numeric: true })),
   };
+}
+
+let counted: { genres: string[]; languages: string[]; countries: string[] } | undefined;
+/** The genres, languages and countries to choose from. A background job counts them again, so nobody waits for that. */
+export function facets(again = false) {
+  if (counted && !again) return counted;
+  const tally = (col: string) => {
+    const n = new Map<string, number>();
+    for (const r of all<{ v: string; c: number }>(`SELECT ${col} v, count(*) c FROM titles WHERE votes >= 500 AND ${col} <> '' GROUP BY ${col}`)) for (const x of r.v.split('|')) if (x) n.set(x, (n.get(x) ?? 0) + r.c);
+    return [...n].sort((a, b) => b[1] - a[1]).map(([x]) => x);
+  };
+  const value = { genres: tally('genres').sort(), languages: tally('languages'), countries: tally('countries') };
+  if (value.genres.length) counted = value;
+  return value;
 }

@@ -1,5 +1,11 @@
 # Changes
 
+## 1.4.1
+
+- Filters and lists are 4 to 10 times as fast on a full catalogue. The database grows by about 200 MB for it, and the first start after the update takes some seconds longer.
+- Posters and details of what you are likely to open are fetched ahead, in the background. Allow about 600 MB for the pictures.
+- Pages open right away and fill in the rest, where they used to wait for other servers.
+
 ## 1.4.0
 
 - Curatarr can be installed on a phone or computer like an app, with its own icon and no browser around it. Settings, Profile shows how. It needs an https address.

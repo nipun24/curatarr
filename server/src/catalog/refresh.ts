@@ -171,6 +171,7 @@ export async function refreshCatalog(db: Db, o: RefreshOptions, progress: Progre
   progress('Finishing', 0.97);
   const merged = mergeStubs(db);
   db.prepare('INSERT INTO catalog_state VALUES (1, ?) ON CONFLICT DO UPDATE SET refreshed_at = excluded.refreshed_at').run(new Date().toISOString());
+  db.pragma('analysis_limit = 2000'); // a sample is enough, and nobody can write meanwhile
   db.exec('ANALYZE');
   db.pragma('wal_checkpoint(TRUNCATE)');
   const titles = (db.prepare('SELECT count(*) n FROM titles').get() as { n: number }).n;

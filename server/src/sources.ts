@@ -159,8 +159,12 @@ export async function matchTitles(c: JobContext) {
         }
       }
     }));
+    // In small steps: saving 200 titles at once would hold up every page for a quarter of a second.
+    for (let i = 0; i < found.length; i += 25) {
+      tx(() => { for (const [t, a] of found.slice(i, i + 25)) { store(t, a); if (a.found) matched++; } });
+      await new Promise((r) => setImmediate(r));
+    }
     tx(() => {
-      for (const [t, a] of found) { store(t, a); if (a.found) matched++; }
       for (const t of later) { run('UPDATE titles SET tmdb_synced_at = ? WHERE id = ?', before(KEEP_DAYS - 1), t.id); skipFacts(t.id); } // again tomorrow
     });
     if (stop) throw stop;

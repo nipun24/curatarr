@@ -231,6 +231,18 @@ const migrations: string[] = [
   ALTER TABLE removed_plays ADD COLUMN created_at TEXT;
   ALTER TABLE removed_plays ADD COLUMN import_id INTEGER;
   `,
+  `
+  -- Everything a rule can test sits in the index itself. The rows are ten times as wide, with summaries and addresses, so filtering
+  -- without them is five to ten times as fast. Costs about 200 MB for a full catalogue.
+  DROP INDEX titles_votes;
+  CREATE INDEX titles_votes ON titles(kind, votes DESC, type, year, end_year, status, rating, weighted, trend, runtime, genres, languages, countries, tmdb_id, tvdb_id, title, original_title);
+  DROP INDEX titles_weighted;
+  CREATE INDEX titles_weighted ON titles(kind, weighted DESC, type, year, end_year, status, rating, trend, votes, runtime, genres, languages, countries, tmdb_id, tvdb_id, title, original_title);
+  DROP INDEX titles_trend;
+  CREATE INDEX titles_trend ON titles(kind, trend DESC, type, year, end_year, status, rating, weighted, votes, runtime, genres, languages, countries, tmdb_id, tvdb_id, title, original_title);
+  DROP INDEX titles_year;
+  CREATE INDEX titles_year ON titles(kind, year DESC, type, end_year, status, rating, weighted, trend, votes, runtime, genres, languages, countries, tmdb_id, tvdb_id, title, original_title);
+  `,
 ];
 
 export function openDb(file: string): Db {
@@ -239,7 +251,8 @@ export function openDb(file: string): Db {
   d.pragma('synchronous = NORMAL');
   d.pragma('foreign_keys = ON');
   d.pragma('busy_timeout = 15000');
-  d.pragma('cache_size = -32000');
+  d.pragma('cache_size = -64000');
+  d.pragma('mmap_size = 2147483648'); // read through the system's file cache, which gives memory back when others need it
   d.pragma('temp_store = MEMORY');
   return d;
 }
