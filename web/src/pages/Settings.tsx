@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { LogOut } from 'lucide-react';
+import { LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
 import { useInstall } from '../install.ts';
 import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, Seg, useAct, usePageName, Version } from '../ui.tsx';
 
-const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['system', 'System']];
+const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['lists', 'Popular lists'], ['system', 'System']];
 export function Settings({ user, onLeave }: { user: User; onLeave: () => void }) {
   const { tab = 'profile' } = useParams();
   const admin = user.role === 'admin';
@@ -14,7 +14,7 @@ export function Settings({ user, onLeave }: { user: User; onLeave: () => void })
   usePageName(at === 'profile' ? 'Settings' : `${TABS.find(([t]) => t === at)?.[1] ?? 'Settings'} settings`);
   return <><Head title="Settings"><Link className="btn quiet" to="/import">Import</Link><button className="btn quiet" onClick={onLeave}><LogOut size={16} />Sign out</button></Head>
     {admin && <div className="seg" style={{ marginBottom: 28 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/settings/${t}`} className={() => (t === at ? 'active' : '')}>{l}</NavLink>)}</div>}
-    <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'system' ? <System /> : <Profile />}</div><p className="small soft" style={{ marginTop: 28 }}>Curatarr <Version /></p></>;
+    <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'lists' ? <PopularLists /> : at === 'system' ? <System /> : <Profile />}</div><p className="small soft" style={{ marginTop: 28 }}>Curatarr <Version /></p></>;
 }
 const Form = ({ onSubmit, children, busy, label = 'Save' }: { onSubmit: () => void; children: ReactNode; busy?: boolean; label?: string }) => <form className="panel stack" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}<div><button className="btn main" disabled={busy}>{busy ? 'Working…' : label}</button></div></form>;
 const useForm = <T extends object>(init: T) => { const [f, set] = useState(init); return [f, (p: Partial<T>) => set((x) => ({ ...x, ...p }))] as const; };
@@ -157,6 +157,28 @@ function ServicesForm({ d }: { d: any }) {
     <Form onSubmit={() => tmdb.mutate(key)} busy={tmdb.isPending}><h2>TMDB</h2><p className="soft">Posters, summaries, languages, countries, and the IDs Radarr and Sonarr need. Keys are free in your {link('https://www.themoviedb.org/settings/api', 'TMDB account settings')}.</p><Field label="API key or read token" hint={d.tmdb.hasApiKey ? saved(() => tmdb.mutate('')) : undefined}><input type="password" required autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></Field></Form>
     <Form onSubmit={() => tvdb.mutate(v)} busy={tvdb.isPending}><h2>TVDB</h2><p className="soft">Episodes, numbered the same way as in Sonarr. Get a key on the {link('https://thetvdb.com/api-information', 'TVDB API page')}.</p><div className="two"><Field label="API key" hint={d.tvdb.hasApiKey ? saved(() => tvdb.mutate({ apiKey: '' })) : undefined}><input type="password" required autoComplete="off" value={v.apiKey} onChange={(e) => setV({ apiKey: e.target.value })} /></Field><Field label="Subscriber PIN" hint="Only if your key needs one."><input type="password" autoComplete="off" value={v.pin} onChange={(e) => setV({ pin: e.target.value })} /></Field></div></Form>
     <Form onSubmit={() => trakt.mutate()} busy={trakt.isPending}><h2>Trakt</h2><p className="soft">Lets users copy their account with a sign-in, not a file. Create an app on Trakt with the redirect address urn:ietf:wg:oauth:2.0:oob.</p><div className="two"><Field label="Client ID"><input value={t.clientId} onChange={(e) => set({ clientId: e.target.value })} /></Field><Field label="Client secret" hint={d.trakt.hasClientSecret ? 'Leave empty to keep the saved secret.' : undefined}><input type="password" autoComplete="off" value={t.clientSecret} onChange={(e) => set({ clientSecret: e.target.value })} /></Field></div></Form></>;
+}
+interface ChartRow { key: string; kind: 'movie' | 'show'; name: string; source: string; address: string | null; removed: boolean; own: boolean; service: boolean; titles: number; fetchedAt: string | null; error: string | null; failingSince: string | null; needs: 'TMDB' | 'Trakt' | null; usedBy: number }
+/** Every list that filters can use, with what is wrong with it. Broken ones come first. */
+function PopularLists() {
+  const q = useQuery({ queryKey: ['charts-admin'], queryFn: () => api<ChartRow[]>('charts') });
+  const [f, set] = useForm({ name: '', address: '', kind: 'movie' as 'movie' | 'show' }), [gone, setGone] = useState<ChartRow>();
+  const add = useAct(() => post('charts', f), (r) => { set({ name: '', address: '' }); say(`Added, with ${num(r.titles)} titles`); });
+  const again = useAct((key: string) => post('charts/refresh', { key }), 'List refreshed'), back = useAct((key: string) => post('charts/restore', { key }), 'The list is back and is being read');
+  const remove = useAct((c: ChartRow) => post('charts/remove', { key: c.key }), (_, c) => say(`${c.name} removed`, c.own || c.service ? undefined : () => back.mutate(c.key)));
+  const state = (c: ChartRow) => c.error ? <span className="bad">{c.failingSince ? `Not working since ${fmtDate(c.failingSince)}. ` : ''}{c.error}{c.titles ? `. The last ${num(c.titles)} titles stay in use.` : ''}</span>
+    : c.needs ? <>Needs a {c.needs === 'TMDB' ? 'TMDB key' : 'Trakt app'}, under Services</> : c.fetchedAt ? `${num(c.titles)} titles, updated ${fmtAgo(c.fetchedAt)}` : 'Not read yet';
+  const rows = (xs: ChartRow[]) => <div className="rows">{xs.map((c) => <div key={c.key}><div className="grow"><b>{c.name}</b><div className="small soft">{c.address ? <a href={c.address} target="_blank" rel="noreferrer">{c.source}</a> : c.source}{c.usedBy > 0 && `, used by ${c.usedBy} ${c.usedBy === 1 ? 'list' : 'lists'}`}</div><div className="small soft">{state(c)}</div></div>
+    {!c.needs && <button className="btn quiet icon" aria-label={`Refresh ${c.name}`} title="Refresh" disabled={again.isPending && again.variables === c.key} onClick={() => again.mutate(c.key)}><RefreshCw size={16} /></button>}
+    <button className="btn quiet icon" aria-label={`Remove ${c.name}`} title="Remove" onClick={() => (c.usedBy ? setGone(c) : remove.mutate(c))}><Trash2 size={16} /></button></div>)}</div>;
+  return <><form className="panel stack" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}><h2>Add a list</h2><p className="soft">Any public address that gives MDBList JSON, a Radarr or Sonarr custom list, an IMDb CSV, or IMDb IDs. It is read before it is saved.</p>
+      <div className="two"><Field label="Name"><input required maxLength={100} value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field><Field label="Address"><input type="url" required placeholder="https://mdblist.com/lists/user/name/json" value={f.address} onChange={(e) => set({ address: e.target.value })} /></Field></div>
+      <div className="row"><Seg label="Contents" value={f.kind} options={[['movie', 'Movies'], ['show', 'Shows']]} onChange={(kind) => set({ kind })} /><button className="btn main" disabled={add.isPending}>{add.isPending ? 'Reading it…' : 'Add list'}</button></div></form>
+    <Load q={q}>{(d) => { const on = d.filter((c) => !c.removed), pick = (t: (c: ChartRow) => boolean) => on.filter(t).sort((a, b) => +!!b.error - +!!a.error || +!!a.needs - +!!b.needs || a.name.localeCompare(b.name)), off = d.filter((c) => c.removed), services = pick((c) => c.service);
+      return <>{([['Movies', 'movie'], ['Shows', 'show']] as const).map(([title, kind]) => <div key={kind} className="panel stack"><h2>{title}</h2>{rows(pick((c) => c.kind === kind && !c.service))}</div>)}
+        {services.length > 0 && <div className="panel stack"><h2>Streaming services in use</h2><p className="small soft">Added when somebody picks one in a filter, and dropped a month after nobody uses it.</p>{rows(services)}</div>}
+        {off.length > 0 && <div className="panel stack"><h2>Removed</h2><div className="rows">{off.map((c) => <div key={c.key}><div className="grow">{c.name} <span className="small soft">{c.kind === 'movie' ? 'Movies' : 'Shows'}, {c.source}</span></div><button className="btn" onClick={() => back.mutate(c.key)}>Put back</button></div>)}</div></div>}</>; }}</Load>
+    {gone && <Confirm title={`Remove ${gone.name}?`} text={`${gone.usedBy === 1 ? 'One list uses it and loses' : `${gone.usedBy} lists use it and lose`} its titles at the next refresh. Sonarr and Radarr keep what they already added.`} action="Remove" onYes={() => remove.mutate(gone)} onClose={() => setGone(undefined)} />}</>;
 }
 /** Shows what is inside a backup before anything is replaced. */
 function RestoreDialog({ from, onClose }: { from: { name: string } | File; onClose: () => void }) {

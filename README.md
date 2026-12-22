@@ -6,7 +6,7 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
 
 - **Track** a movie or the next episode from any page with one tap, or let Plex or an API do it. Install it on your phone like an app.
 - **Suggestions** on Home, made on your server from what you watch, each with its reason. No ratings needed.
-- **Build lists** from rules: genre, year, rating, votes, language, country, runtime, streaming service, keyword, actor, director, studio, franchise, age rating, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
+- **Build lists** from rules: genre, year, rating, votes, language, country, runtime, popular lists, streaming services by country, keyword, actor, director, studio, franchise, age rating, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
 - **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
 - **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
 - **Look back** with a day-by-day viewing history, and your top genres and shows.
@@ -85,7 +85,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag | What you get |
 | --- | --- |
 | `latest` | The newest build of the main branch |
-| `1.4.1`, `1.4` | A fixed release |
+| `1.5.0`, `1.5` | A fixed release |
 | `sha-…` | One exact build, to go back to |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
@@ -104,7 +104,10 @@ The catalogue, search, lists and history all live in your own database. These so
 | --- | --- | --- | --- |
 | IMDb datasets | Titles, ratings, votes | None | The last copy stays in use. New titles stop arriving. |
 | TMDB | IDs, posters, summaries, cast, languages, countries, the keywords, people, studios, franchises and age ratings used in filters, what is popular when you search, and which titles go with your favourites | Free key | What was fetched stays in use. |
-| TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on each streaming service | The same key | The last results stay in use. |
+| TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on a streaming service in a country | The same key | The last results stay in use. |
+| [MDBList](https://mdblist.com) | Copies of the IMDb and JustWatch charts, which do not let programs read them, and two lists by its members | None | The last results stay in use. |
+| [StevenLu](https://movies.stevenlu.com) | Lists of popular movies | None | The last results stay in use. |
+| Trakt | Its charts | Optional app | The last results stay in use. |
 | TVDB | Episodes | Key | What was fetched stays in use, then the next source. |
 | Sonarr, Radarr | The same details, when TMDB or TVDB has no answer | Yours | The next source is used. |
 | TVmaze | Episodes and show posters, as a backup | None | Season and episode numbers come from IMDb. |
@@ -123,6 +126,12 @@ The IMDb datasets are [licensed for personal and non-commercial use](https://dev
 Upload an export on the Import page. Curatarr reads it and shows what it would add, without saving anything. Titles the catalogue cannot place are looked up on TMDB or TVDB, if you added a key. **Check matches** lists best guesses and titles that were not found, where you can pick the right one or leave an entry out. Then choose **Import**.
 
 **Undo import** removes what it added and puts back the ratings and watchlist entries it replaced. Anything you changed since then is kept. A preview nobody acts on is deleted after 14 days.
+
+## Popular lists
+
+Filters can look at charts and public lists: IMDb Moviemeter, TMDB and Trakt charts, StevenLu, and any streaming service in any country, such as “Netflix · India”. Pick as many as you like. A title has to be on one of them, and the other filters narrow that down.
+
+They are read in the background twice a day. When one stops working, its last titles stay in use. Under Settings, Popular lists, an administrator sees which ones work, adds more by address, and removes those that broke. Trakt's charts need a Trakt app, under Services.
 
 ## Connect Sonarr and Radarr
 
@@ -157,7 +166,7 @@ Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` w
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | | Single sign-on |
 | `OIDC_NAME`, `OIDC_SCOPES`, `OIDC_AUTO_CREATE`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP`, `DISABLE_LOCAL_LOGIN` | | Single sign-on options |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL` | | Point at a mirror |
+| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL`, `TRAKT_URL`, `MDBLIST_URL`, `STEVENLU_URL` | | Point at a mirror |
 
 `SECRET_KEY` and `OIDC_CLIENT_SECRET` also accept a `_FILE` form for Docker secrets.
 

@@ -21,7 +21,7 @@ const trustProxy = (): boolean | string => {
 };
 
 export const config = {
-  version: '1.4.1',
+  version: '1.5.0',
   port: int(env.PORT, 8484),
   host: env.HOST || '0.0.0.0',
   dataDir: path.resolve(env.DATA_DIR || './data'),
@@ -35,6 +35,9 @@ export const config = {
   tmdbUrl: (env.TMDB_URL || 'https://api.themoviedb.org/3').replace(/\/+$/, ''),
   tvdbUrl: (env.TVDB_URL || 'https://api4.thetvdb.com/v4').replace(/\/+$/, ''),
   tvmazeUrl: (env.TVMAZE_URL || 'https://api.tvmaze.com').replace(/\/+$/, ''),
+  mdblistUrl: (env.MDBLIST_URL || 'https://mdblist.com').replace(/\/+$/, ''),
+  stevenluUrl: (env.STEVENLU_URL || 'https://popular-movies-data.stevenlu.com').replace(/\/+$/, ''),
+  traktUrl: (env.TRAKT_URL || 'https://api.trakt.tv').replace(/\/+$/, ''),
   backgroundJobs: bool(env.BACKGROUND_JOBS, true),
   oidc: {
     issuer: env.OIDC_ISSUER || undefined,

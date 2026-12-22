@@ -1,5 +1,6 @@
 import { randomToken } from '../crypto.ts';
 import { all, get, now, run, tx } from '../db.ts';
+import { withCharts } from '../charts.ts';
 import { Rules, withoutLists, type Group } from '../lists.ts';
 import { errText, log } from '../log.ts';
 import { identify } from '../sources.ts';
@@ -181,7 +182,7 @@ export async function applyImport(importId: number, userId: number, parsed: Pars
       if (typeof l.name !== 'string' || get('SELECT 1 FROM lists WHERE user_id = ? AND name = ?', userId, l.name)) continue;
       // Links to other lists use IDs from the old server, so they are left out.
       const given = l.rules as { advanced?: Group } | null;
-      const read = l.mode === 'smart' ? Rules.safeParse({ ...given, fromLists: [], inLists: [], notInLists: [] }) : undefined;
+      const read = l.mode === 'smart' ? Rules.safeParse({ ...withCharts({ ...given, kind: l.kind }), fromLists: [], inLists: [], notInLists: [] }) : undefined;
       const rules = read?.data && { ...read.data, advanced: read.data.advanced ? withoutLists(read.data.advanced) : null };
       if (!rules && !(l.mode === 'remote' && typeof l.url === 'string' && (l.kind === 'movie' || l.kind === 'show'))) continue;
       const at = now();

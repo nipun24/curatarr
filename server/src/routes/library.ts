@@ -15,7 +15,7 @@ import { searchBest } from '../search.ts';
 import { publicTitle, resolveTitle, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
 import { keepFresh, reject, SIZE, suggested } from '../suggest.ts';
-import { choices, ensureStreaming } from '../streaming.ts';
+import { ensureCharts, searchCharts } from '../charts.ts';
 import * as track from '../tracking.ts';
 import { idOf, parse } from './util.ts';
 
@@ -97,20 +97,20 @@ export default async function (app: FastifyInstance) {
     const r = parse(Rules, (req.body as any)?.rules);
     const { page, size } = parse(Page, req.body);
     checkReferences(r, req.user!);
-    await ensureStreaming(r);
+    await ensureCharts(r.charts);
     return decorate(req.user!.id, evaluate(r, req.user!.id, size, (page - 1) * size));
   });
   /** Apart from the titles, so that counting never holds them up. */
   app.post('/discover/total', async (req) => {
     const r = parse(Rules, (req.body as any)?.rules);
     checkReferences(r, req.user!);
-    await ensureStreaming(r);
+    await ensureCharts(r.charts);
     return { total: countMatches(r, req.user!.id) };
   });
   app.get('/facets', async () => facets());
   app.get('/tags', async (req) => { const q = parse(z.object({ type: z.enum(TAG_TYPES), q: z.string().max(100).default('') }), req.query); return searchTags(q.type, q.q); });
   app.get('/age-ratings', async (req) => { const q = parse(z.object({ kind: Kind, country: z.string().regex(/^[A-Z]{2}$/) }), req.query); return ageRatings(q.kind, q.country); });
-  app.get('/streaming', async (req) => choices(parse(z.object({ country: z.string().regex(/^[A-Z]{2}$/) }), req.query).country));
+  app.get('/charts/search', async (req) => { const q = parse(z.object({ kind: Kind, q: z.string().max(100).default(''), home: z.string().regex(/^[A-Z]{2}$/).default('US') }), req.query); return searchCharts(q.kind, q.q, q.home); });
 
   /** Rows for tracking: what was searched for or, before anything is typed, what is most likely. Shows come with the episode that is up next. */
   app.get('/track', async (req) => {

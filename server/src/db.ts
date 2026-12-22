@@ -243,6 +243,30 @@ const migrations: string[] = [
   DROP INDEX titles_year;
   CREATE INDEX titles_year ON titles(kind, year DESC, type, end_year, status, rating, weighted, trend, votes, runtime, genres, languages, countries, tmdb_id, tvdb_id, title, original_title);
   `,
+  `
+  -- Popular lists: charts, public lists by address, and streaming services by country. Which ones there are is backed up. What they
+  -- hold is read again when needed.
+  CREATE TABLE charts (
+    key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, name TEXT NOT NULL, country TEXT, source TEXT NOT NULL, address TEXT, removed INTEGER NOT NULL DEFAULT 0,
+    used_at TEXT, fetched_at TEXT, error TEXT, failing_since TEXT
+  );
+  CREATE TABLE chart_titles (
+    chart TEXT NOT NULL REFERENCES charts(key) ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles ON DELETE CASCADE, rank INTEGER NOT NULL,
+    PRIMARY KEY (chart, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX chart_titles_title ON chart_titles(title_id);
+  -- Streaming services had tables and rules of their own, with one country for all of them.
+  INSERT INTO charts (key, kind, name, country, source, used_at, fetched_at) SELECT 'service:' || kind || ':' || country || ':' || service, kind, name, country, 'TMDB, with data from JustWatch', fetched_at, fetched_at FROM streaming_charts;
+  INSERT INTO chart_titles SELECT 'service:' || kind || ':' || country || ':' || service, title_id, rank FROM streaming_titles;
+  UPDATE lists SET rules = json_set(rules, '$.charts', json((
+    SELECT json_group_array(json_object('key', 'service:' || lists.kind || ':' || json_extract(lists.rules, '$.serviceCountry') || ':' || s.value, 'name',
+      coalesce((SELECT c.name FROM streaming_charts c WHERE c.kind = lists.kind AND c.country = json_extract(lists.rules, '$.serviceCountry') AND c.service = s.value), 'Streaming service') || ' · ' || json_extract(lists.rules, '$.serviceCountry')))
+    FROM json_each(lists.rules, '$.services') s))) WHERE mode = 'smart' AND json_array_length(rules, '$.services') > 0 AND json_extract(rules, '$.serviceCountry') <> '';
+  UPDATE lists SET rules = json_set(rules, '$.sort', CASE WHEN json_array_length(rules, '$.charts') > 0 THEN 'chart' ELSE 'trend' END) WHERE mode = 'smart' AND json_extract(rules, '$.sort') = 'streaming';
+  UPDATE lists SET rules = json_remove(rules, '$.services', '$.serviceCountry') WHERE mode = 'smart';
+  DROP TABLE streaming_titles;
+  DROP TABLE streaming_charts;
+  `,
 ];
 
 export function openDb(file: string): Db {

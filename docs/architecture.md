@@ -22,6 +22,8 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 
 ## Decisions worth knowing
 
+**Popular lists are copies.** `charts.ts` reads charts, public lists and streaming services in a job, and rules only ever look at `chart_titles`. Rules name a list by a key that means the same on every server, such as `service:movie:IN:8`, so backups and exports keep working. A read that fails or returns nothing changes only the error shown to administrators.
+
 **The service worker only keeps the app itself.** `web/public/sw.js` stores the page and the files it names, and never anything under `/api`. An update is used once all of its files have arrived. When something other than the app answers, such as a sign-in page in front of the server, the copy is dropped so that it can be seen.
 
 **Identity.** A title is found by IMDb ID, then TVDB (shows), then TMDB, then by name and year. A name match with a different ID is rejected. Imports may create titles the catalogue lacks; `mergeStubs` folds them in once it learns their IMDb ID.

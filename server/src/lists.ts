@@ -1,17 +1,16 @@
-import { parse as parseCsv } from 'csv-parse/sync';
 import { z } from 'zod';
 import { AppError, type User } from './auth.ts';
+import { ensureCharts } from './charts.ts';
 import { all, get, now, run, tx } from './db.ts';
 import { TAG_TYPES, type TagType } from './facts.ts';
 import { errText } from './log.ts';
-import { fetchUserUrl } from './net.ts';
-import { ensureStreaming, serviceName } from './streaming.ts';
-import { resolveTitle, type Kind, type Title } from './titles.ts';
+import { readAddress } from './remote.ts';
+import type { Kind, Title } from './titles.ts';
 
 const words = z.array(z.string().regex(/^[\p{L}\p{N} _-]{1,40}$/u)).max(60).default([]);
 const opt = (min: number, max: number) => z.number().min(min).max(max).nullish();
 const ids = z.array(z.number().int().positive()).max(50).default([]);
-export const SORTS = ['trend', 'weighted', 'votes', 'rating', 'year', 'title', 'runtime', 'random', 'streaming'] as const;
+export const SORTS = ['trend', 'weighted', 'votes', 'rating', 'year', 'title', 'runtime', 'random', 'chart'] as const;
 
 // ---- Advanced rules: a tree of conditions, where each group needs all or any of its parts ----
 const NUMBERS = { year: 't.year', rating: 't.rating', votes: 't.votes', runtime: 't.runtime', myRating: 'x.rating', plays: 'count' } as const;
@@ -44,7 +43,7 @@ export const Rules = z.object({
   votesMin: opt(0, 1e8), votesMax: opt(0, 1e8), runtimeMin: opt(0, 2000), runtimeMax: opt(0, 2000),
   ended: z.boolean().nullish(), titleHas: z.string().max(100).nullish(), titleNot: z.string().max(100).nullish(),
   fromLists: ids, inLists: ids, notInLists: ids,
-  services: z.array(z.number().int().positive()).max(12).default([]), serviceCountry: z.string().regex(/^([A-Z]{2})?$/).default(''),
+  charts: z.array(z.object({ key: z.string().regex(/^[\w:/.-]{1,120}$/), name: z.string().trim().min(1).max(120) })).max(30).default([]),
   tags: z.array(Tagged).max(100).default([]), tagsNone: z.array(Tagged).max(100).default([]),
   certs: z.array(z.string().regex(/^[^|]{1,12}$/)).max(30).default([]), certCountry: z.string().regex(/^([A-Z]{2})?$/).default(''),
   hideWatched: z.boolean().default(false), hideDropped: z.boolean().default(false), hideInLibrary: z.boolean().default(false), hideWatchlisted: z.boolean().default(false),
@@ -103,12 +102,7 @@ function listPart(xs: number[], inside: boolean): Part {
   const names = xs.map((id) => get<{ name: string }>('SELECT name FROM lists WHERE id = ?', id)?.name ?? 'a deleted list');
   return part(`${inside ? 'In' : 'Not in'} ${either(names)}`, `t.id ${inside ? '' : 'NOT '}IN (SELECT title_id FROM list_items WHERE list_id IN (${marks(xs)}))`, xs);
 }
-/** The titles on the chosen services. Used both to filter and to order. */
-const ON_SERVICES = (xs: number[]) => `kind = ? AND country = ? AND service IN (${marks(xs)})`;
-function servicePart(r: Rules): Part {
-  const names = r.services.map((s) => serviceName(r.kind, r.serviceCountry, s));
-  return part(`Popular on ${either(names)} in ${named('country', r.serviceCountry)}`, `t.id IN (SELECT title_id FROM streaming_titles WHERE ${ON_SERVICES(r.services)})`, [r.kind, r.serviceCountry, ...r.services]);
-}
+const chartPart = (xs: Rules['charts']) => part(`On ${either(xs.map((x) => x.name))}`, `t.id IN (SELECT title_id FROM chart_titles WHERE chart IN (${marks(xs)}))`, xs.map((x) => x.key));
 function flagPart(field: (typeof FLAGS)[number], yes: boolean, userId: number): Part {
   const not = yes ? '' : 'NOT ';
   const mark = (col: string) => `${not}EXISTS (SELECT 1 FROM user_titles x WHERE x.user_id = ? AND x.title_id = t.id AND x.${col} IS NOT NULL)`;
@@ -165,7 +159,7 @@ export function describe(r: Rules, userId: number): (Part | Branch)[] {
   num('votes', r.votesMin, r.votesMax);
   num('runtime', r.runtimeMin, r.runtimeMax);
   if (r.ended != null) out.push(flagPart('ended', r.ended, userId));
-  if (r.services.length) out.push(servicePart(r));
+  if (r.charts.length) out.push(chartPart(r.charts));
   // Two actors mean either of them. An actor and a keyword mean both.
   for (const type of TAG_TYPES) for (const [op, xs] of [['any', r.tags], ['none', r.tagsNone]] as const) {
     const these = xs.filter((x) => x.type === type);
@@ -214,10 +208,10 @@ export function explain(r: Rules, userId: number, titleId: number): Reason[] {
 function order(r: Rules): { by: string; params: unknown[] } {
   if (r.sort === 'random') return { by: 'random()', params: [] };
   const dir = r.ascending ? 'ASC' : 'DESC';
-  if (r.sort === 'streaming' && r.services.length) {
-    return { by: `(SELECT min(rank) FROM streaming_titles x WHERE x.title_id = t.id AND ${ON_SERVICES(r.services)}) ${r.ascending ? 'DESC' : 'ASC'} NULLS LAST, t.votes DESC, t.id`, params: [r.kind, r.serviceCountry, ...r.services] };
+  if (r.sort === 'chart' && r.charts.length) {
+    return { by: `(SELECT min(rank) FROM chart_titles x WHERE x.title_id = t.id AND x.chart IN (${marks(r.charts)})) ${r.ascending ? 'DESC' : 'ASC'} NULLS LAST, t.votes DESC, t.id`, params: r.charts.map((x) => x.key) };
   }
-  const col = { streaming: 't.trend', trend: 't.trend', weighted: 't.weighted', votes: 't.votes', rating: 't.rating', year: 't.year', title: 't.title COLLATE NOCASE', runtime: 't.runtime' }[r.sort];
+  const col = { chart: 't.trend', trend: 't.trend', weighted: 't.weighted', votes: 't.votes', rating: 't.rating', year: 't.year', title: 't.title COLLATE NOCASE', runtime: 't.runtime' }[r.sort];
   return { by: `${col} ${dir} NULLS LAST, t.votes DESC, t.id`, params: [] };
 }
 
@@ -273,49 +267,15 @@ export function replaceItems(listId: number, titleIds: number[]) {
   });
 }
 
-/** Reads the common list formats: MDBList, Radarr and Sonarr JSON, Trakt-style items, IMDb CSV, or plain IMDb IDs. */
-function parseRemote(text: string, kind: Kind): { ids: { imdb?: string; tmdb?: number; tvdb?: number }; title?: string; year?: number }[] {
-  const trimmed = text.trim().replace(/^\uFEFF/, '');
-  if (/^[[{]/.test(trimmed)) {
-    let d: any;
-    try { d = JSON.parse(trimmed); } catch { throw new Error('The address returned broken JSON'); }
-    const rows: any[] = Array.isArray(d) ? d : [...(kind === 'movie' ? d.movies ?? [] : d.shows ?? d.series ?? []), ...(d.items ?? d.results ?? [])];
-    return rows.flatMap((raw) => {
-      if (typeof raw === 'string') return [{ ids: { imdb: raw } }];
-      if (!raw || typeof raw !== 'object') return [];
-      const type = String(raw.mediatype ?? raw.media_type ?? raw.type ?? '').toLowerCase();
-      if ((kind === 'movie' && (/show|series|tv$/.test(type) || raw.show)) || (kind === 'show' && (type === 'movie' || raw.movie))) return [];
-      const x = raw.movie ?? raw.show ?? raw;
-      const i = x.ids ?? {};
-      const bare = typeof x.id === 'number' ? x.id : undefined; // MDBList and Radarr both use "id" for TMDB
-      return [{
-        ids: { imdb: x.imdb_id ?? x.imdbId ?? i.imdb, tmdb: x.tmdb_id ?? x.tmdbId ?? i.tmdb ?? bare, tvdb: x.tvdb_id ?? x.tvdbId ?? x.tvdbid ?? i.tvdb },
-        title: x.title ?? x.name, year: Number(x.release_year ?? x.year) || undefined,
-      }];
-    });
-  }
-  if (/^[^\n]*\b(Const|imdb_id|imdbId)\b/.test(trimmed)) {
-    const rows = parseCsv(trimmed, { columns: true, skip_empty_lines: true, relax_column_count: true, relax_quotes: true }) as Record<string, string>[];
-    return rows.map((r) => ({ ids: { imdb: r.Const ?? r.imdb_id ?? r.imdbId }, title: r.Title ?? r.title, year: Number(r.Year ?? r.year) || undefined }));
-  }
-  const found = trimmed.startsWith('<') ? [] : trimmed.match(/\btt\d{6,}\b/g) ?? [];
-  if (!found.length) throw new Error('The address did not return a list in a known format');
-  return [...new Set(found)].map((imdb) => ({ ids: { imdb } }));
-}
-
 /** What a smart or linked list should hold now. Saves nothing about the list. */
 export async function contentsOf(l: List): Promise<number[]> {
   if (l.mode === 'smart') {
     const r = Rules.parse(JSON.parse(l.rules!));
     checkReferences(r, { id: l.user_id }, l.id);
-    await ensureStreaming(r);
+    await ensureCharts(r.charts);
     return evaluate(r, l.user_id).map((t) => t.id);
   }
-  const text = await fetchUserUrl(l.url!), rows = parseRemote(text, l.kind).slice(0, 10_000);
-  if (!rows.length && parseRemote(text, l.kind === 'movie' ? 'show' : 'movie').length) {
-    throw new Error(l.kind === 'movie' ? 'This address holds shows, not movies. Edit the list and choose Shows.' : 'This address holds movies, not shows. Edit the list and choose Movies.');
-  }
-  return tx(() => rows.map((r) => resolveTitle({ kind: l.kind, ids: r.ids, title: r.title, year: r.year })?.id).filter((x): x is number => !!x));
+  return readAddress(l.url!, l.kind);
 }
 
 export async function refreshList(l: List): Promise<number> {

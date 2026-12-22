@@ -24,7 +24,7 @@ export async function countChoices() {
 
 /** What somebody watches, plans to, or is shown on Home and in lists. */
 const CLOSE = `SELECT title_id FROM suggestions UNION SELECT title_id FROM user_titles WHERE dropped_at IS NULL
-  UNION SELECT title_id FROM plays WHERE watched_at > ? UNION SELECT title_id FROM list_items WHERE position < 60`;
+  UNION SELECT title_id FROM plays WHERE watched_at > ? UNION SELECT title_id FROM list_items WHERE position < 60 UNION SELECT title_id FROM chart_titles WHERE rank <= 60`;
 const month = () => new Date(Date.now() - 30 * 86400_000).toISOString();
 
 export async function getAhead(c: JobContext) {

@@ -1,9 +1,10 @@
+import { config } from '../config.ts';
 import { AppError } from '../auth.ts';
 import { HttpError, json, request } from '../net.ts';
 import { getSettings } from '../settings.ts';
 import { trakt, type Parsed } from './parse.ts';
 
-const API = 'https://api.trakt.tv';
+const API = config.traktUrl;
 const creds = () => {
   const s = getSettings('trakt');
   if (!s.clientId || !s.clientSecret) throw new AppError(400, 'Add a Trakt client ID and secret in Settings first, or upload a Trakt export file instead');

@@ -1,6 +1,7 @@
 import { instances, syncArr } from './arr.ts';
 import { getAhead } from './ahead.ts';
 import { createBackup } from './backup.ts';
+import { refreshCharts } from './charts.ts';
 import { catalogReady, runRefresh } from './catalog/index.ts';
 import { applyJob, readJob, tidyImports, traktJob } from './importers/index.ts';
 import { defineJob, enqueue } from './jobs.ts';
@@ -16,6 +17,7 @@ export function registerJobs() {
   defineJob('plex.sync', { label: 'Read Plex history', everyMinutes: 15, enabled: () => !!getSettings('plex').token, handler: (_p, c) => syncPlex(c.progress) });
   defineJob('plex.library', { label: 'Read the Plex library', everyMinutes: 60, enabled: () => !!getSettings('plex').token && catalogReady(), handler: (_p, c) => syncPlexLibrary(c.progress) });
   defineJob('lists.refresh', { label: 'Refresh lists', everyMinutes: 6 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await refreshAll(c.progress); if (instances().length) enqueue('arr.sync'); return r; } });
+  defineJob('charts', { label: 'Refresh popular lists', everyMinutes: 12 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await refreshCharts(c); if (r.refreshed) enqueue('lists.refresh'); return r; } });
   defineJob('arr.sync', { label: 'Sync Sonarr and Radarr', everyMinutes: 60, enabled: () => instances().length > 0, handler: (_p, c) => syncArr(c.progress) });
   defineJob('titles.match', { label: 'Match titles with TMDB', everyMinutes: 60, enabled: () => hasTmdb() && catalogReady(), handler: async (_p, c) => {
     const r = await matchTitles(c);

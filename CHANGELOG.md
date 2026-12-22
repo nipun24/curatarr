@@ -1,5 +1,11 @@
 # Changes
 
+## 1.5.0
+
+- Popular lists take the place of the streaming filter. Pick any number of charts, public lists and streaming services, each with its own country, such as Netflix in the US with Sony LIV in India. Lists that used a streaming service are converted.
+- Settings has a page for popular lists, where administrators see which ones work, add more and remove those that broke.
+- Popular lists are read in the background, and keep their last titles when a source is down.
+
 ## 1.4.1
 
 - Filters and lists are 4 to 10 times as fast on a full catalogue. The database grows by about 200 MB for it, and the first start after the update takes some seconds longer.

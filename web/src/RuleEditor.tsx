@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { api, countryName, emptyRules, languageName, num, type Kind, type Rules, type Tagged, type TagType } from './api.ts';
+import { api, countryName, emptyRules, languageName, num, type Chart, type Kind, type Rules, type Tagged, type TagType } from './api.ts';
 import { finished, forKind, GroupEditor, TYPES } from './Advanced.tsx';
-import { TAG_LABELS, TagSearch } from './TagSearch.tsx';
+import { Combo, TAG_LABELS, TagSearch } from './TagSearch.tsx';
 import { Check_, Field, useLists } from './ui.tsx';
 
 type Set = (p: Partial<Rules>) => void;
@@ -29,24 +29,21 @@ function Pick({ label, options, yes, no, on, name }: { label: string; options: s
     {chosen.length > 0 && <Tri options={chosen} yes={yes} no={no} on={on} name={name} />}
   </div>;
 }
-export const SORTS: [string, string][] = [['trend', 'Trending now'], ['weighted', 'Best rated'], ['votes', 'Most voted'], ['rating', 'Raw rating'], ['year', 'Newest'], ['runtime', 'Longest'], ['title', 'Title'], ['random', 'Random'], ['streaming', 'Most popular on the service']];
+export const SORTS: [string, string][] = [['trend', 'Trending now'], ['weighted', 'Best rated'], ['votes', 'Most voted'], ['rating', 'Raw rating'], ['year', 'Newest'], ['runtime', 'Longest'], ['title', 'Title'], ['random', 'Random'], ['chart', 'List order']];
 
 const PLACE = 'curatarr.country';
 /** The country chosen last, or a guess from the browser's language. */
 const home = () => { try { return localStorage.getItem(PLACE) ?? new Intl.Locale(navigator.language).maximize().region ?? 'US'; } catch { return 'US'; } };
 const remember = (c: string) => { try { localStorage.setItem(PLACE, c); } catch { /* private window */ } };
-const useStreaming = (r: Rules, enabled = true) => { const country = r.serviceCountry || home(); return useQuery({ queryKey: ['streaming', country], queryFn: () => api<{ ready: boolean; countries: string[]; services: { id: number; name: string }[] }>(`streaming?country=${country}`), staleTime: 36e5, enabled }); };
-function Streaming({ r, set }: { r: Rules; set: Set }) {
-  const country = r.serviceCountry || home(), q = useStreaming(r);
-  const d = q.data, nameOf = (id: number) => d?.services.find((s) => s.id === id)?.name ?? (d ? 'Not in this country' : '…');
-  // The service's own order is what people expect here, unless they picked another one.
-  const choose = (services: number[]) => set({ services, serviceCountry: services.length ? country : r.serviceCountry, ...(services.length && !r.services.length && r.sort === 'trend' ? { sort: 'streaming' } : !services.length && r.sort === 'streaming' ? { sort: 'trend' } : {}) });
-  if (d && !d.ready && !r.services.length) return <div className="field">Streaming on<small>Needs a TMDB key, which an administrator can add in Settings, Services.</small></div>;
-  return <div className="field">Streaming on
-    <div className="two"><select aria-label="Add a streaming service" value="" disabled={!d?.services.length} onChange={(e) => choose([...r.services, Number(e.target.value)])}><option value="">{q.isPending ? 'Loading…' : 'Any. Choose to narrow…'}</option>{d?.services.filter((s) => !r.services.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-      <select aria-label="Country for streaming services" value={country} onChange={(e) => { remember(e.target.value); set({ serviceCountry: e.target.value }); }}>{[...new Set([country, ...(d?.countries ?? [])])].map((c) => [c, countryName(c)] as const).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></div>
-    {r.services.length > 0 && <div className="chips">{r.services.map((id) => <button type="button" key={id} className="chip in" aria-label={`Remove ${nameOf(id)}`} onClick={() => choose(r.services.filter((x) => x !== id))}>{nameOf(id)} ×</button>)}</div>}
-    {q.isError ? <small className="bad">{(q.error as Error).message}</small> : <small>The 500 most popular titles on each service, updated daily. Streaming data from <a href="https://www.justwatch.com" target="_blank" rel="noreferrer">JustWatch</a>.</small>}
+/** Lists add up: a title only has to be on one of them. */
+function Charts({ r, set }: { r: Rules; set: Set }) {
+  // The order of the lists is what people expect here, unless they picked another one.
+  const choose = (charts: Chart[]) => set({ charts, ...(charts.length && !r.charts.length && r.sort === 'trend' ? { sort: 'chart' } : !charts.length && r.sort === 'chart' ? { sort: 'trend' } : {}) });
+  return <div className="field">Popular lists and streaming services
+    <Combo label="Popular lists and streaming services" placeholder="For example: Netflix India" name={['charts', r.kind]} taken={r.charts.map((x) => x.key)} onPick={(x) => choose([...r.charts, { key: x.id, name: x.name }])} empty="An administrator can add lists in Settings, Popular lists."
+      load={async (q) => ({ items: (await api<(Chart & { source: string })[]>(`charts/search?${new URLSearchParams({ kind: r.kind, q, home: home() })}`)).map((x) => ({ id: x.key, name: x.name, note: x.source.replace(/,.*/, '') })) })} />
+    {r.charts.length > 0 && <div className="chips">{r.charts.map((x) => <button type="button" key={x.key} className="chip in" aria-label={`Remove ${x.name}`} onClick={() => choose(r.charts.filter((y) => y.key !== x.key))}>{x.name} ×</button>)}</div>}
+    <small>Add as many as you like. A title has to be on one of them. Streaming data from <a href="https://www.justwatch.com" target="_blank" rel="noreferrer">JustWatch</a>.</small>
   </div>;
 }
 
@@ -71,12 +68,12 @@ function TagPick({ type, r, set }: { type: TagType; r: Rules; set: Set }) {
   </div>;
 }
 
-type Part = 'genre' | 'release' | 'rating' | 'streaming' | 'people' | 'keyword' | 'place' | 'mine' | 'lists' | 'advanced';
+type Part = 'genre' | 'release' | 'rating' | 'charts' | 'people' | 'keyword' | 'place' | 'mine' | 'lists' | 'advanced';
 /** One filter in force: where it is set, how it reads, and what removes it. */
 interface Applied { part: Part; text: string; clear: Partial<Rules> }
 const span = (a: number | null | undefined, b: number | null | undefined, f: (n: number) => string = String) => (a != null && b != null ? (a === b ? f(a) : `${f(a)}–${f(b)}`) : a != null ? `${f(a)} or more` : `up to ${f(b!)}`);
 const TAG_TEXT: Record<TagType, (n: string) => string> = { keyword: (n) => n, cast: (n) => `With ${n}`, director: (n) => `By ${n}`, studio: (n) => `From ${n}`, franchise: (n) => n };
-function appliedTo(r: Rules, listName: (id: number) => string, serviceName: (id: number) => string): Applied[] {
+function appliedTo(r: Rules, listName: (id: number) => string): Applied[] {
   const out: Applied[] = [], add = (part: Part, text: string, clear: Partial<Rules>) => out.push({ part, text, clear });
   /** One entry for each value of a list, so that each can go by itself. */
   const each = <K extends keyof Rules>(part: Part, k: K, name: (x: any) => string, also: Partial<Rules> = {}) => { for (const x of r[k] as unknown[]) add(part, name(x), { [k]: (r[k] as unknown[]).filter((y) => y !== x), ...also } as Partial<Rules>); };
@@ -90,7 +87,7 @@ function appliedTo(r: Rules, listName: (id: number) => string, serviceName: (id:
   if (r.ratingMin || r.ratingMax != null) add('rating', `Rated ${span(r.ratingMin || null, r.ratingMax)}`, { ratingMin: null, ratingMax: null });
   if (r.votesMin != null || r.votesMax != null) add('rating', `${span(r.votesMin, r.votesMax, num)} votes`, { votesMin: null, votesMax: null });
   if (r.certs.length) add('rating', r.certs.join(', '), { certs: [] });
-  for (const id of r.services) { const services = r.services.filter((x) => x !== id); add('streaming', `On ${serviceName(id)}`, { services, ...(!services.length && r.sort === 'streaming' ? { sort: 'trend' } : {}) }); }
+  for (const x of r.charts) { const charts = r.charts.filter((y) => y !== x); add('charts', x.name, { charts, ...(!charts.length && r.sort === 'chart' ? { sort: 'trend' } : {}) }); }
   for (const k of ['tags', 'tagsNone'] as const) for (const x of r[k]) add(x.type === 'keyword' ? 'keyword' : 'people', k === 'tags' ? TAG_TEXT[x.type](x.name) : `Not ${x.name}`, { [k]: r[k].filter((y) => y !== x) });
   if (r.titleHas) add('keyword', `Title has \u201c${r.titleHas}\u201d`, { titleHas: null });
   if (r.titleNot) add('keyword', `Title without \u201c${r.titleNot}\u201d`, { titleNot: null });
@@ -131,8 +128,7 @@ export function Filters({ rules: r, set, selfId, open, setOpen, children }: { ru
   const facets = useQuery({ queryKey: ['facets'], queryFn: () => api<{ genres: string[]; languages: string[]; countries: string[] }>('facets'), staleTime: 36e5 }).data ?? { genres: [], languages: [], countries: [] };
   const lists = (useLists().data ?? []).filter((l) => l.kind === r.kind && l.id !== selfId);
   const listName = (id: string | number) => lists.find((l) => String(l.id) === String(id))?.name ?? 'A deleted list';
-  const services = useStreaming(r, r.services.length > 0).data?.services;
-  const applied = appliedTo(r, listName, (id) => services?.find((x) => x.id === id)?.name ?? 'a streaming service');
+  const applied = appliedTo(r, listName);
   const of = (...parts: Part[]) => applied.filter((x) => parts.includes(x.part)).length;
   const s = (x: number[]) => x.map(String), n = (x: string[]) => x.map(Number);
   const toggle = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null), opened = useRef(open);
@@ -156,13 +152,13 @@ export function Filters({ rules: r, set, selfId, open, setOpen, children }: { ru
       <Quick label="Genre" count={applied.filter((x) => x.part === 'genre' && !('types' in x.clear)).length}>{genres}</Quick>
       <Quick label="Year" count={applied.filter((x) => 'yearMin' in x.clear || 'lastYears' in x.clear).length}>{years}</Quick>
       <Quick label="Rating" count={applied.filter((x) => 'ratingMin' in x.clear || 'votesMin' in x.clear).length}>{ratings}</Quick>
-      <Quick label="Streaming" count={of('streaming')}><Streaming r={r} set={set} /></Quick>
+      <Quick label="Popular lists" count={of('charts')}><Charts r={r} set={set} /></Quick>
       <Quick label="Cast and crew" count={[...r.tags, ...r.tagsNone].filter((x) => x.type === 'cast' || x.type === 'director').length}>{people}</Quick>
       <Quick label="Keyword" count={[...r.tags, ...r.tagsNone].filter((x) => x.type === 'keyword').length}>{keywords}</Quick>
-      <label className="sorting">Sort by<select value={r.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.filter(([v]) => v !== 'streaming' || r.services.length > 0).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="sorting">Sort by<select value={r.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.filter(([v]) => v !== 'chart' || r.charts.length > 0).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
     </div>
     {applied.length > 0 && <div className="applied" role="group" aria-label="Filters in use">{applied.map((x) => <button type="button" key={x.part + x.text} className="chip" aria-label={`Remove filter: ${x.text}`} onClick={() => set(x.clear)}>{x.text}<X size={13} aria-hidden /></button>)}
-      <button type="button" className="btn quiet clear" onClick={() => set({ ...emptyRules(r.kind), advanced: null, yearMin: null, yearMax: null, lastYears: null, ratingMin: null, ratingMax: null, votesMin: null, votesMax: null, runtimeMin: null, runtimeMax: null, ended: null, titleHas: null, titleNot: null, limit: r.limit, sort: r.sort === 'streaming' ? 'trend' : r.sort })}>Clear all</button></div>}
+      <button type="button" className="btn quiet clear" onClick={() => set({ ...emptyRules(r.kind), advanced: null, yearMin: null, yearMax: null, lastYears: null, ratingMin: null, ratingMax: null, votesMin: null, votesMax: null, runtimeMin: null, runtimeMax: null, ended: null, titleHas: null, titleNot: null, limit: r.limit, sort: r.sort === 'chart' ? 'trend' : r.sort })}>Clear all</button></div>}
     <div className={open ? 'filtered' : ''}>
       {open && <aside ref={panel} className="filter-panel" tabIndex={-1} aria-label="All filters" onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
         <div className="row between"><h2>All filters</h2><button type="button" className="btn quiet icon" aria-label="Close filters" onClick={() => setOpen(false)}><X size={18} /></button></div>
@@ -171,7 +167,7 @@ export function Filters({ rules: r, set, selfId, open, setOpen, children }: { ru
           <Section title="Year and length" count={of('release')}>{years}<Range label="Runtime in minutes" a={['runtimeMin', r.runtimeMin]} b={['runtimeMax', r.runtimeMax]} set={set} />
             {r.kind === 'show' && <Field label="Status"><select value={r.ended == null ? '' : String(r.ended)} onChange={(e) => set({ ended: e.target.value === '' ? null : e.target.value === 'true' })}><option value="">Any</option><option value="false">Still running</option><option value="true">Ended</option></select></Field>}</Section>
           <Section title="Ratings" count={of('rating')}>{ratings}<AgeRating r={r} set={set} /></Section>
-          <Section title="Streaming" count={of('streaming')}><Streaming r={r} set={set} /></Section>
+          <Section title="Popular lists and streaming" count={of('charts')}><Charts r={r} set={set} /></Section>
           <Section title={r.kind === 'movie' ? 'People, studio and franchise' : 'People and network'} count={of('people')}>{people}<TagPick type="studio" r={r} set={set} />{r.kind === 'movie' && <TagPick type="franchise" r={r} set={set} />}</Section>
           <Section title="Keywords and title" count={of('keyword')}>{keywords}<Field label="Title contains"><input value={r.titleHas ?? ''} onChange={(e) => set({ titleHas: e.target.value || null })} /></Field><Field label="Title does not contain"><input value={r.titleNot ?? ''} onChange={(e) => set({ titleNot: e.target.value || null })} /></Field></Section>
           <Section title="Language and country" count={of('place')}><Pick label="Language" options={facets.languages} yes={r.languages} no={r.languagesNone} on={(languages, languagesNone) => set({ languages, languagesNone })} name={languageName} /><Pick label="Country" options={facets.countries} yes={r.countries} no={r.countriesNone} on={(countries, countriesNone) => set({ countries, countriesNone })} name={countryName} /></Section>
@@ -198,4 +194,4 @@ export const merge = (r: Rules, p: Partial<Rules>): Rules => {
   return n;
 };
 export const forServer = (r: Rules): Rules => ({ ...r, advanced: r.advanced ? finished(r.advanced) : null });
-export const switchKind = (r: Rules, kind: Kind): Rules => ({ ...r, kind, types: [], ended: null, certs: [], tags: r.tags.filter((x) => x.type !== 'franchise'), tagsNone: r.tagsNone.filter((x) => x.type !== 'franchise'), fromLists: [], inLists: [], notInLists: [], advanced: r.advanced ? forKind(r.advanced, kind) : null });
+export const switchKind = (r: Rules, kind: Kind): Rules => ({ ...r, kind, types: [], ended: null, certs: [], charts: [], sort: r.sort === 'chart' ? 'trend' : r.sort, tags: r.tags.filter((x) => x.type !== 'franchise'), tagsNone: r.tagsNone.filter((x) => x.type !== 'franchise'), fromLists: [], inLists: [], notInLists: [], advanced: r.advanced ? forKind(r.advanced, kind) : null });

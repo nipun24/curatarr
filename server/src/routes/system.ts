@@ -8,6 +8,7 @@ import { exportUser, listBackups } from '../backup.ts';
 import { catalogReady } from '../catalog/index.ts';
 import { config, dirs } from '../config.ts';
 import { encrypt, randomToken } from '../crypto.ts';
+import { addChart, chartOverview, refreshChart, removeChart, restoreChart } from '../charts.ts';
 import { all, get, run } from '../db.ts';
 import * as imports from '../importers/index.ts';
 import { pollDevice, startDevice } from '../importers/trakt.ts';
@@ -63,6 +64,17 @@ export default async function (app: FastifyInstance) {
   app.get('/export.json', user, async (req, reply) => reply.header('Content-Disposition', 'attachment; filename="curatarr-export.json"').send(exportUser(req.user!.id)));
   app.get('/features', user, async (req) => ({ trakt: !!getSettings('trakt').clientId && !!getSettings('trakt').clientSecret, instances: req.user!.role === 'admin' ? all('SELECT id, name, type FROM arr_instances WHERE enabled = 1') : [] }));
 
+  // ---- Popular lists ----
+  const ChartKey = z.object({ key: z.string().max(120) });
+  app.get('/charts', admin, async () => chartOverview());
+  app.post('/charts', admin, async (req) => {
+    const b = parse(z.object({ kind: z.enum(['movie', 'show']), name: z.string().trim().min(1, 'Give the list a name').max(100), address: z.url({ protocol: /^https?$/, error: 'Enter a full address, starting with https://' }) }), req.body);
+    try { return await addChart(b.kind, b.name, b.address); } catch (e) { throw e instanceof AppError ? e : new AppError(400, errText(e)); }
+  });
+  app.post('/charts/refresh', admin, async (req) => { const { key } = parse(ChartKey, req.body); try { await refreshChart(key); } catch (e) { throw e instanceof AppError ? e : new AppError(502, errText(e)); } return { ok: true }; });
+  app.post('/charts/remove', admin, async (req) => { removeChart(parse(ChartKey, req.body).key); return { ok: true }; });
+  app.post('/charts/restore', admin, async (req) => { restoreChart(parse(ChartKey, req.body).key); enqueue('charts'); return { ok: true }; });
+
   // ---- Jobs ----
   app.get('/jobs', admin, async () => ({ schedules: schedules(), recent: all<Job>('SELECT * FROM jobs ORDER BY id DESC LIMIT 30').map(publicJob) }));
   app.post('/jobs/:type/run', admin, async (req) => {
@@ -115,7 +127,7 @@ export default async function (app: FastifyInstance) {
     const b = parse(z.object({ apiKey: Text }), req.body);
     if (b.apiKey) await tried(testTmdb(b.apiKey));
     saveSettings('tmdb', b);
-    if (b.apiKey) { if (catalogReady()) enqueue('titles.match'); refetch(); }
+    if (b.apiKey) { if (catalogReady()) { enqueue('titles.match'); enqueue('charts'); } refetch(); }
     return { ok: true };
   });
   app.put('/settings/tvdb', admin, async (req) => {
@@ -129,6 +141,7 @@ export default async function (app: FastifyInstance) {
     const b = parse(z.object({ clientId: Text, clientSecret: Text.optional() }), req.body);
     if (!b.clientSecret && b.clientId) delete b.clientSecret;
     saveSettings('trakt', b);
+    if (b.clientId && catalogReady()) enqueue('charts');
     return { ok: true };
   });
   app.put('/settings/backups', admin, async (req) => { saveSettings('backups', parse(z.object({ keep: z.number().int().min(1).max(365) }), req.body)); return { ok: true }; });
