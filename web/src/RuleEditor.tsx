@@ -127,7 +127,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
  * The filters above the results: the common ones as buttons, everything in force as chips, and the full set in a panel at the side.
  * People lose track in rows of more than six to eight filters, and need to see at all times what is applied.
  */
-export function Filters({ rules: r, set, selfId, extra, open, setOpen, children }: { rules: Rules; set: Set; selfId?: number; extra?: ReactNode; open: boolean; setOpen: (v: boolean) => void; children: ReactNode }) {
+export function Filters({ rules: r, set, selfId, open, setOpen, children }: { rules: Rules; set: Set; selfId?: number; open: boolean; setOpen: (v: boolean) => void; children: ReactNode }) {
   const facets = useQuery({ queryKey: ['facets'], queryFn: () => api<{ genres: string[]; languages: string[]; countries: string[] }>('facets'), staleTime: 36e5 }).data ?? { genres: [], languages: [], countries: [] };
   const lists = (useLists().data ?? []).filter((l) => l.kind === r.kind && l.id !== selfId);
   const listName = (id: string | number) => lists.find((l) => String(l.id) === String(id))?.name ?? 'A deleted list';
@@ -159,7 +159,7 @@ export function Filters({ rules: r, set, selfId, extra, open, setOpen, children 
       <Quick label="Streaming" count={of('streaming')}><Streaming r={r} set={set} /></Quick>
       <Quick label="Cast and crew" count={[...r.tags, ...r.tagsNone].filter((x) => x.type === 'cast' || x.type === 'director').length}>{people}</Quick>
       <Quick label="Keyword" count={[...r.tags, ...r.tagsNone].filter((x) => x.type === 'keyword').length}>{keywords}</Quick>
-      <div className="sorting">{extra}<label>Sort by<select value={r.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.filter(([v]) => v !== 'streaming' || r.services.length > 0).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label></div>
+      <label className="sorting">Sort by<select value={r.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.filter(([v]) => v !== 'streaming' || r.services.length > 0).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
     </div>
     {applied.length > 0 && <div className="applied" role="group" aria-label="Filters in use">{applied.map((x) => <button type="button" key={x.part + x.text} className="chip" aria-label={`Remove filter: ${x.text}`} onClick={() => set(x.clear)}>{x.text}<X size={13} aria-hidden /></button>)}
       <button type="button" className="btn quiet clear" onClick={() => set({ ...emptyRules(r.kind), advanced: null, yearMin: null, yearMax: null, lastYears: null, ratingMin: null, ratingMax: null, votesMin: null, votesMax: null, runtimeMin: null, runtimeMax: null, ended: null, titleHas: null, titleNot: null, limit: r.limit, sort: r.sort === 'streaming' ? 'trend' : r.sort })}>Clear all</button></div>}

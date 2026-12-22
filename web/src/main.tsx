@@ -17,6 +17,7 @@ import { EditList, ListPage, Lists } from './pages/Lists.tsx';
 import { Settings } from './pages/Settings.tsx';
 import { Statistics } from './pages/Statistics.tsx';
 import { TitlePage } from './pages/Title.tsx';
+import { startApp } from './install.ts';
 import { TrackDialog } from './Track.tsx';
 import { Failed, sayError, Toasts, Version } from './ui.tsx';
 
@@ -100,4 +101,5 @@ function App() {
     {tracking && <TrackDialog onClose={() => setTracking(false)} />}
   </div>;
 }
+startApp();
 createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><BrowserRouter><App /><Toasts /></BrowserRouter></QueryClientProvider></StrictMode>);

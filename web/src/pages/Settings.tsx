@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
+import { useInstall } from '../install.ts';
 import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, Seg, useAct, usePageName, Version } from '../ui.tsx';
 
 const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['system', 'System']];
@@ -30,6 +31,13 @@ function Appearance() {
   const choose = (t: string) => { try { if (t === 'auto') localStorage.removeItem(THEME); else localStorage.setItem(THEME, t); } catch { /* private window */ } setTheme(t); dispatchEvent(new Event('storage')); };
   return <div className="panel stack"><h2>Appearance</h2><div><Seg label="Theme" value={theme} options={[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']]} onChange={choose} /></div><p className="small soft">Automatic follows this device. The choice counts for this browser only.</p></div>;
 }
+function Install() {
+  const app = useInstall();
+  if (!app) return null;
+  return <div className="panel stack"><h2>Put Curatarr on your home screen</h2>
+    <p className="soft">{{ ask: 'It opens like any other app, full screen and without the browser around it.', ios: 'In Safari, tap Share, then Add to Home Screen.', menu: 'Look for Install, or Add to Home Screen, in your browser’s menu.', https: 'This needs an https address. Yours starts with http.' }[app.how]}</p>
+    {app.how === 'ask' && <div><button className="btn main" onClick={app.run}>Install</button></div>}</div>;
+}
 function ProfileForm({ m }: { m: any }) {
   const auth = useAuth();
   const [name, setName] = useState(m.displayName);
@@ -42,6 +50,7 @@ function ProfileForm({ m }: { m: any }) {
   const revoke = useAct(() => del('me/api-key'), () => { setKey(''); say('The API key no longer works'); });
   return <>
     <Form onSubmit={() => save.mutate()} busy={save.isPending}><h2>{m.username}</h2><Field label="Display name"><input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field></Form>
+    <Install />
     <Appearance />
     <div className="panel stack"><h2>Suggestions</h2><Check_ label="Suggest things to watch on Home" value={m.suggestions} onChange={(v) => suggest.mutate(v)} /><p className="small soft">Chosen from what you watch, on this server. If a TMDB key is set, TMDB is asked which titles go with your favourites. It sees those titles, but not your name, dates or ratings.</p>{m.rejected > 0 && <div><button className="btn" onClick={() => again.mutate()}>Allow the {num(m.rejected)} you turned down</button></div>}</div>
     {auth?.localLogin && <Form onSubmit={() => change.mutate()} busy={change.isPending} label={m.hasPassword ? 'Change password' : 'Set password'}><h2>Password</h2>{m.hasPassword && <Field label="Current password"><input type="password" required autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ current: e.target.value })} /></Field>}<Field label="New password" hint="At least 10 characters."><input type="password" required minLength={10} autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ password: e.target.value })} /></Field></Form>}

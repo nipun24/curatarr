@@ -1,7 +1,9 @@
 # Changes
 
-## Unreleased
+## 1.4.0
 
+- Curatarr can be installed on a phone or computer like an app, with its own icon and no browser around it. Settings, Profile shows how. It needs an https address.
+- It opens at once, also on a slow connection, from a copy of the app’s own files. Your lists and history are never stored on the device this way.
 - New filters in Discover and smart lists: keyword, actor, director or creator, studio or network, franchise and age rating. They need a TMDB key, and cover titles with 500 or more IMDb votes and everything you use. After the update they fill in over an hour or more, most popular titles first.
 - A new filter screen: the common filters sit above the titles, everything in use shows as chips you can remove, and “All filters” opens the rest beside the results.
 - The sidebar can be collapsed to icons.

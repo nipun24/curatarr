@@ -12,7 +12,7 @@ export const sayError = (e: unknown) => push({ text: e instanceof Error ? e.mess
 export function Toasts() {
   const [items, set] = useState<Toast[]>([]);
   useEffect(() => {
-    push = (t) => { const id = Math.random(); set((x) => [...x.slice(-2), { ...t, id }]); setTimeout(() => set((x) => x.filter((y) => y.id !== id)), t.error || t.undo ? 8000 : 3500); };
+    push = (t) => { const id = Math.random(); set((x) => [...x.slice(-2), { ...t, id }]); setTimeout(() => set((x) => x.filter((y) => y.id !== id)), t.error || t.undo || t.more ? 8000 : 3500); };
   }, []);
   const ref = useRef<HTMLDivElement>(null);
   // A popover shown last is drawn above an open dialog.

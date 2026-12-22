@@ -22,6 +22,8 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 
 ## Decisions worth knowing
 
+**The service worker only keeps the app itself.** `web/public/sw.js` stores the page and the files it names, and never anything under `/api`. An update is used once all of its files have arrived. When something other than the app answers, such as a sign-in page in front of the server, the copy is dropped so that it can be seen.
+
 **Identity.** A title is found by IMDb ID, then TVDB (shows), then TMDB, then by name and year. A name match with a different ID is rejected. Imports may create titles the catalogue lacks; `mergeStubs` folds them in once it learns their IMDb ID.
 
 **IDs.** IMDb's files hold no TMDB or TVDB IDs. `matchTitles` asks TMDB about every title and stores when it did in `tmdb_synced_at`; entries are asked for again after 150 days. After a check, IDs, languages and countries are only what TMDB or TVDB said; older values are cleared. A show in Sonarr keeps its TVDB ID. The map in `server/seed` only fills gaps in titles TMDB has not been asked about.

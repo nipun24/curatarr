@@ -3,7 +3,9 @@
   const light = matchMedia('(prefers-color-scheme: light)');
   const apply = () => {
     let t; try { t = localStorage.getItem('curatarr.theme'); } catch { /* private window */ }
-    document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : light.matches ? 'light' : 'dark';
+    t = t === 'light' || t === 'dark' ? t : light.matches ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#f5f2f8' : '#16121c'; // the phone's status bar
   };
   apply();
   light.addEventListener('change', apply);

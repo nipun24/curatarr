@@ -4,7 +4,7 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
 
 ![Home, with a search to track anything and the next episode of each show](docs/screenshots/home.jpg)
 
-- **Track** a movie or the next episode from any page with one tap, or let Plex or an API do it.
+- **Track** a movie or the next episode from any page with one tap, or let Plex or an API do it. Install it on your phone like an app.
 - **Suggestions** on Home, made on your server from what you watch, each with its reason. No ratings needed.
 - **Build lists** from rules: genre, year, rating, votes, language, country, runtime, streaming service, keyword, actor, director, studio, franchise, age rating, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
 - **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
@@ -65,6 +65,15 @@ Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Cur
 
 Then add your TMDB and TVDB keys under Settings, Services.
 
+### On your phone
+
+Curatarr can be installed like an app. It needs an `https` address, which a reverse proxy can give it.
+
+- **iPhone and iPad:** in Safari, tap Share, then Add to Home Screen.
+- **Android and computers:** open Settings, Profile, and press **Install**, or use the browser's own menu.
+
+It keeps a copy of its own files, so it opens at once. Your lists and history always come from your server.
+
 ### Update
 
 ```bash
@@ -76,7 +85,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag | What you get |
 | --- | --- |
 | `latest` | The newest build of the main branch |
-| `1.2.0`, `1.2` | A fixed release |
+| `1.4.0`, `1.4` | A fixed release |
 | `sha-…` | One exact build, to go back to |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
