@@ -84,6 +84,26 @@ test('TMDB brings in what goes with the favourites, is asked once a week, and ma
   up = true;
 });
 
+test('a title page shows what goes with the title', async () => {
+  const like = async (title: string) => names((await c.get(`titles/${id(title)}/similar`)).json);
+  expect(await like('Love 5')).toEqual([]); // TMDB does not know it
+  t.run("UPDATE titles SET tmdb_id = 777 WHERE title = 'Love 5'");
+  up = false;
+  expect(await like('Love 5')).toEqual([]);
+  up = true;
+  const asked = tmdb.seen.length;
+  expect(await like('Love 5')).toEqual(['Obscure Gem']);
+  expect(await like('Love 5')).toEqual(['Obscure Gem']);
+  expect(tmdb.seen.length).toBe(asked + 1); // the answer is kept
+  up = false;
+  t.run('UPDATE similar_titles SET fetched_at = ?', ago(30));
+  expect(await like('Love 5')).toEqual(['Obscure Gem']);
+  up = true;
+  await c.put(`titles/${id('Obscure Gem')}/rejected`, { rejected: true });
+  expect(await like('Love 5')).toEqual([]);
+  await c.put(`titles/${id('Obscure Gem')}/rejected`, { rejected: false });
+});
+
 test('watched, dropped and turned down titles go at once and stay away', async () => {
   const [a, b, d] = (await home()).forYou;
   await c.post(`titles/${a.id}/track`);

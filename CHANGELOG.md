@@ -3,7 +3,9 @@
 ## Unreleased
 
 - A saved list can be searched by title.
-- On a title's page, each rating is the link to its site, with the number of votes below it. The separate row of links is gone.
+- On a title's page, each rating is the link to the title there, with the number of votes below it. The separate row of links is gone. Pages on Rotten Tomatoes and Metacritic are found through Wikidata, ahead of time, and a title without one opens a search.
+- Title pages are laid out anew. Your buttons, rating and viewings have a column of their own, the cast and episodes start under the poster, and a phone shows tracking first with one row of buttons below it.
+- Title pages end with more titles like this one, from TMDB.
 
 ## 1.5.0
 

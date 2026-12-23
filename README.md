@@ -107,6 +107,7 @@ The catalogue, search, lists and history all live in your own database. These so
 | TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on a streaming service in a country | The same key | The last results stay in use. |
 | [MDBList](https://mdblist.com) | Copies of the IMDb and JustWatch charts, which do not let programs read them, and two lists by its members | None | The last results stay in use. |
 | [StevenLu](https://movies.stevenlu.com) | Lists of popular movies | None | The last results stay in use. |
+| [Wikidata](https://www.wikidata.org) | Links from a score to the title's page on Rotten Tomatoes and Metacritic | None | Links found before stay. Others open a search. |
 | Trakt | Its charts | Optional app | The last results stay in use. |
 | TVDB | Episodes | Key | What was fetched stays in use, then the next source. |
 | Sonarr, Radarr | The same details, when TMDB or TVDB has no answer | Yours | The next source is used. |
@@ -166,7 +167,7 @@ Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` w
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | | Single sign-on |
 | `OIDC_NAME`, `OIDC_SCOPES`, `OIDC_AUTO_CREATE`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP`, `DISABLE_LOCAL_LOGIN` | | Single sign-on options |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL`, `TRAKT_URL`, `MDBLIST_URL`, `STEVENLU_URL` | | Point at a mirror |
+| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL`, `TRAKT_URL`, `MDBLIST_URL`, `STEVENLU_URL`, `WIKIDATA_URL` | | Point at a mirror |
 
 `SECRET_KEY` and `OIDC_CLIENT_SECRET` also accept a `_FILE` form for Docker secrets.
 

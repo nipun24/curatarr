@@ -35,7 +35,7 @@ export async function mock(handler: (r: Seen, base: string) => Reply | Promise<R
 /** Starts the app on an empty data directory. Call once per test file, since configuration is read on import. */
 export async function boot(env: Record<string, string> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'curatarr-test-'));
-  Object.assign(process.env, { DATA_DIR: dir, LOG_LEVEL: 'silent', SECRET_KEY: 'test', TVMAZE_URL: 'http://127.0.0.1:9', TRAKT_URL: 'http://127.0.0.1:9', MDBLIST_URL: 'http://127.0.0.1:9', STEVENLU_URL: 'http://127.0.0.1:9', TMDB_URL: 'http://127.0.0.1:9', TVDB_URL: 'http://127.0.0.1:9', BACKGROUND_JOBS: 'false', ...env });
+  Object.assign(process.env, { DATA_DIR: dir, LOG_LEVEL: 'silent', SECRET_KEY: 'test', TVMAZE_URL: 'http://127.0.0.1:9', TRAKT_URL: 'http://127.0.0.1:9', WIKIDATA_URL: 'http://127.0.0.1:9', MDBLIST_URL: 'http://127.0.0.1:9', STEVENLU_URL: 'http://127.0.0.1:9', TMDB_URL: 'http://127.0.0.1:9', TVDB_URL: 'http://127.0.0.1:9', BACKGROUND_JOBS: 'false', ...env });
   const { ensureDirs } = await import('../src/config.ts');
   const { loadKey } = await import('../src/crypto.ts');
   const dbm = await import('../src/db.ts');

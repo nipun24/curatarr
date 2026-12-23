@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, MoreHorizontal, Play, RefreshCw, Send, Tv } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode } from '../api.ts';
-import { Bone, Bones, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
+import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type Title } from '../api.ts';
+import { Bone, Bones, Card, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
 
 export function TitlePage() {
   const { id } = useParams();
@@ -31,71 +31,105 @@ function Detail({ t }: { t: any }) {
   // The same test as the Status filter: an end year from IMDb, or the episode source saying so.
   const run = t.kind !== 'show' ? null : t.endYear || t.status === 'ended' ? 'Ended' : t.status === 'upcoming' ? 'Upcoming' : t.status === 'continuing' ? 'Continuing' : null;
   const years = t.kind === 'show' && t.year ? (t.endYear === t.year || (t.status === 'ended' && !t.endYear) ? t.year : `${t.year}–${t.endYear ?? 'now'}`) : t.year;
+  const by = x?.directors?.length ? `Directed by ${x.directors.join(', ')}` : x?.creators?.length ? `Created by ${x.creators.join(', ')}` : null;
+  const rated = x?.certificates && ageRating(x.certificates);
+  const movie = t.kind === 'movie';
+  const tiles: Tile[] = [
+    ...(movie ? [] : [{ icon: <Tv />, label: s.followed ? 'Following' : 'Follow', on: s.followed, run: () => state.mutate({ followed: !s.followed }) }]),
+    { icon: <Bookmark fill={s.watchlist ? 'currentColor' : 'none'} />, label: 'Watchlist', on: s.watchlist, run: () => state.mutate({ watchlist: !s.watchlist }) },
+    { icon: <ListPlus />, label: 'Add to list', run: () => setDialog('list') },
+    ...(movie && !s.plays ? [{ icon: <CalendarDays />, label: 'Another date', run: () => setDialog('when') }] : []),
+    ...(movie ? [] : [{ icon: <Ban />, label: s.dropped ? 'Dropped' : 'Drop', on: s.dropped, run: () => state.mutate({ dropped: !s.dropped }) }]),
+    ...(t.plex ? [{ icon: <Play />, label: 'Open in Plex', href: t.plex }] : []),
+    ...(x?.trailer ? [{ icon: <Clapperboard />, label: 'Trailer', href: trailer(x.trailer), phone: true }] : []),
+    ...targets.map((i: any) => ({ icon: <Send />, label: `Send to ${i.name}`, busy: send.isPending, run: () => send.mutate(i) })),
+  ];
   return <div className="detail">
     <Poster id={t.id} title={t.title} year={t.year} />
-    <div>
-      <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
-      <div className="facts num">{run && <span className={`airing ${run.toLowerCase()}`}>{run}</span>}<span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}{t.languages.length > 0 && <span>{t.languages.map(languageName).join(', ')}</span>}{t.countries.length > 0 && <span>{t.countries.map(countryName).join(', ')}</span>}</div>
+    <div className="lead">
+      <div className="heading">
+        <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
+        {by ? <p className="by">{by}</p> : waiting && <p className="by bones" aria-hidden><Bone w={170} /></p>}
+        <div className="facts num">{run && <span className={`airing ${run.toLowerCase()}`}>{run}</span>}<span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{rated && <span title={`Age rating in ${rated.where}`}>{rated.is}</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}</div>
+      </div>
       <Ratings t={t} x={x} waiting={waiting} />
-      <div className="row">
-        {t.kind === 'movie' && !s.plays && <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={17} />Mark watched</button>}
-        {t.kind === 'movie' && <button className="btn" onClick={() => setDialog('when')}>{s.plays ? <><Check size={17} />{`Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}`}</> : <><CalendarDays size={17} />Another date</>}</button>}
-        {t.next && <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={17} />Mark {code(t.next.season, t.next.number)} watched</button>}
-        {t.kind === 'show' && <button className={`btn ${s.followed ? 'on' : ''}`} aria-pressed={s.followed} onClick={() => state.mutate({ followed: !s.followed })}><Tv size={17} />{s.followed ? 'Following' : 'Follow'}</button>}
-        <button className={`btn ${s.watchlist ? 'on' : ''}`} aria-pressed={s.watchlist} onClick={() => state.mutate({ watchlist: !s.watchlist })}><Bookmark size={17} fill={s.watchlist ? 'currentColor' : 'none'} />Watchlist</button>
-        <button className="btn" onClick={() => setDialog('list')}><ListPlus size={17} />Add to list</button>
-        {t.kind === 'show' && <button className={`btn quiet ${s.dropped ? 'on' : ''}`} aria-pressed={s.dropped} onClick={() => state.mutate({ dropped: !s.dropped })}><Ban size={17} />{s.dropped ? 'Dropped' : 'Drop'}</button>}
-        {t.plex && <a className="btn" href={t.plex} target="_blank" rel="noreferrer"><Play size={16} />Open in Plex</a>}
-        {x?.trailer && <a className="btn" href={`https://www.youtube.com/watch?v=${x.trailer}`} target="_blank" rel="noreferrer"><Clapperboard size={16} />Trailer</a>}
-        {targets.map((i: any) => <button key={i.id} className="btn" disabled={send.isPending} onClick={() => send.mutate(i)}><Send size={16} />Send to {i.name}</button>)}
+      <div className="story">
+        {x?.tagline && <p className="tagline">{x.tagline}</p>}
+        {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : movie && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
+        {x?.trailer && <a className="btn quiet watch" href={trailer(x.trailer)} target="_blank" rel="noreferrer"><Clapperboard size={16} />Trailer</a>}
+        {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
       </div>
     </div>
-    <div className="below" style={{ gridColumn: 2 }}>
-      <div className="row"><Stars value={s.rating} onRate={(rating) => state.mutate({ rating })} /><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
-      {x?.tagline && <p className="tagline">{x.tagline}</p>}
-      {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
-      <div className="places small">{(t.library.length > 0 || t.lists.length > 0) && <div>{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.length > 0 && <span className="soft">In your lists</span>}{t.lists.map((l: any) => <Link key={l.id} className="chip" to={`/lists/${l.id}`}>{l.name}</Link>)}</div>}</div>
-      {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
-      {waiting && <Bones label="Loading the cast and details"><AboutBones /></Bones>}
-      {x && <About x={x} show={t.kind === 'show'} />}
-      {t.kind === 'show' && <section style={{ marginTop: 26 }}>
+    <aside className="rail" aria-label="You and this title">
+      <div className="act">
+        {movie && (s.plays ? <button className="btn seen" onClick={() => setDialog('when')}><Check size={19} />{`Watched ${s.plays > 1 ? `${s.plays} times` : fmtDate(s.lastWatched)}`}</button>
+          : <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={19} />Mark watched</button>)}
+        {t.next && <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={19} />Mark {code(t.next.season, t.next.number)} watched</button>}
+        <Tiles title={t.title} tiles={tiles} />
+        <div className="yours"><span className="small soft num">{s.rating ? `Your rating: ${s.rating}/10` : 'Rate it'}</span><Stars value={s.rating} onRate={(rating) => state.mutate({ rating })} /></div>
+      </div>
+      <div className="side">
+        {t.plays.length > 0 && <section><h2>You watched it</h2><Plays plays={t.plays} /></section>}
+        <Facts t={t} x={x} waiting={waiting} />
+      </div>
+    </aside>
+    <div className="body">
+      {!movie && <section>
         <div className="head"><h2>Episodes</h2><div className="row">{t.metaSource && <span className="small soft">From {t.metaSource}</span>}<button className="btn quiet" disabled={reload.isPending || t.refreshing} onClick={() => reload.mutate()}><RefreshCw size={16} />Update</button>{s.plays > 0 && <button className="btn quiet danger" onClick={() => setDialog('clear')}>Clear history</button>}</div></div>
         {eps.length ? <Seasons eps={eps} /> : t.refreshing || reload.isPending ? <Bones label="Loading the episodes" className="lines">{Array.from({ length: 4 }, (_, i) => <Bone key={i} h={50} r={10} />)}</Bones>
           : t.problem ? <Empty title="The episodes could not be loaded" text={`${t.problem}. Update to try again.`} />
           : <Empty title="No episodes found" text="None of the episode sources know this show yet. Update to look again." />}
       </section>}
-      {t.plays.length > 0 && <section><h2 style={{ marginBottom: 10 }}>Viewings</h2><Plays plays={t.plays} /></section>}
+      {waiting && <Bones label="Loading the cast"><CastBones /></Bones>}
+      {x?.cast?.length > 0 && <section><h2>Cast</h2><ul className="cast" tabIndex={0} aria-label="Cast">{x.cast.map((p: any, i: number) => <li key={i}><Photo {...p} /><b>{p.name}</b>{p.role && <span className="soft">{p.role}</span>}</li>)}</ul></section>}
+      {!waiting && <MoreLike id={t.id} />}
     </div>
     {dialog === 'when' && <WhenDialog t={t} onClose={() => setDialog(null)} />}
     {dialog === 'list' && <AddToList t={t} onClose={() => setDialog(null)} />}
     {dialog === 'clear' && <Confirm title="Clear your history for this show?" text={`This removes all ${s.plays} episode viewings of ${t.title}. It cannot be undone.`} action="Clear history" onYes={() => clear.mutate()} onClose={() => setDialog(null)} />}
   </div>;
 }
+const trailer = (key: string) => `https://www.youtube.com/watch?v=${key}`;
+/** `phone`: only there on a phone, because wider screens show it elsewhere. */
+interface Tile { icon: ReactNode; label: string; on?: boolean; busy?: boolean; phone?: boolean; href?: string; run?: () => void }
+/** Everything but tracking. A phone has room for four in a row, so when there are more, the last one opens a menu with the rest. */
+function Tiles({ title, tiles }: { title: string; tiles: Tile[] }) {
+  const [menu, setMenu] = useState(false);
+  const fold = tiles.length > 4, rest = tiles.slice(3);
+  const one = (x: Tile, className = '', done?: () => void) => x.href ? <a key={x.label} className={className} href={x.href} target="_blank" rel="noreferrer" onClick={done}>{x.icon}{x.label}</a>
+    : <button key={x.label} type="button" className={`${className} ${x.on ? 'on' : ''}`} aria-pressed={x.on} disabled={x.busy} onClick={() => { done?.(); x.run!(); }}>{x.icon}{x.label}</button>;
+  return <div className="tiles">
+    {tiles.map((x, i) => one(x, `tile ${x.phone ? 'phone' : ''} ${fold && i > 2 ? 'folded' : ''}`))}
+    {fold && <button type="button" className="tile phone" aria-haspopup="dialog" onClick={() => setMenu(true)}><MoreHorizontal />More</button>}
+    {menu && <Dialog title={title} className="sheet" onClose={() => setMenu(false)}><div className="actions">{rest.map((x) => one(x, '', () => setMenu(false)))}</div></Dialog>}
+  </div>;
+}
+function MoreLike({ id }: { id: number }) {
+  const { data } = useQuery({ queryKey: ['similar', id], queryFn: () => api<Title[]>(`titles/${id}/similar`), staleTime: 6e5 });
+  return data && data.length > 0 && <section className="like"><h2>More like this</h2><ul className="shelf" tabIndex={0} aria-label="More like this">{data.map((t) => <li key={t.id}><Card t={t} /></li>)}</ul></section>;
+}
 /** The age rating where the reader lives, if there is one, or else the American one. */
 function ageRating(c: Record<string, string>) {
   const at = [new Intl.Locale(navigator.language).region, 'US', 'GB'].find((r) => r && c[r]);
-  return at && `${c[at]} (${countryName(at)})`;
+  return at ? { is: c[at]!, where: countryName(at) } : null;
 }
 const SummaryBones = () => <div className="lines" style={{ maxWidth: '68ch', margin: '22px 0' }}><Bone /><Bone w="96%" /><Bone w="62%" /></div>;
-const AboutBones = () => <>
-  <div className="about">{[110, 150, 90, 120, 140].map((w, i) => <div key={i} className="lines"><Bone w={64} h={11} /><Bone w={w} /></div>)}</div>
-  <Bone w={56} h={20} />
-  <ul className="cast" style={{ overflow: 'hidden' }}>{Array.from({ length: 10 }, (_, i) => <li key={i}><Bone w={96} h={128} r={8} /><Bone w={80} h={11} /><Bone w={56} h={11} /></li>)}</ul>
-</>;
+const CastBones = () => <><Bone w={56} h={20} /><ul className="cast" style={{ overflow: 'hidden' }}>{Array.from({ length: 10 }, (_, i) => <li key={i}><Bone w={96} h={128} r={8} /><Bone w={80} h={11} /><Bone w={56} h={11} /></li>)}</ul></>;
 /** The first visit to a title can take a few seconds, while its details are fetched. */
 const TitleBones = () => <Bones label="Loading" className="detail">
   <span className="poster" />
-  <div className="lines"><Bone w="min(100%, 380px)" h={46} r={8} /><Bone w="min(80%, 300px)" /><Bone w="min(90%, 330px)" h={24} /><Bone w="min(100%, 460px)" h={38} r={8} /></div>
-  <div className="below" style={{ gridColumn: 2 }}><SummaryBones /><AboutBones /></div>
+  <div className="lead"><div className="heading lines"><Bone w="min(100%, 380px)" h={46} r={8} /><Bone w="min(80%, 170px)" /><Bone w="min(90%, 330px)" /></div><div className="story"><SummaryBones /></div></div>
+  <div className="rail"><div className="act"><Bone h={48} r={8} /><Bone h={58} r={8} /></div></div>
+  <div className="body"><div><CastBones /></div></div>
 </Bones>;
-/** Each score is also the way to its site. A site without a score still gets its logo, when the title's own page there is known. */
+/** Each score is also the way to its site, or to a search there until the page of a title is known. A site without a score still gets its logo, when the title's own page there is known. */
 function Ratings({ t, x, waiting }: { t: any; x: any; waiting: boolean }) {
   const s = x?.scores ?? {}, find = encodeURIComponent(t.title);
+  const { data: pages } = useQuery({ queryKey: ['pages', t.id], queryFn: () => api<{ tomatoes: string | null; metacritic: string | null }>(`titles/${t.id}/pages`), enabled: !!(s.tomatoes || s.metacritic), staleTime: 36e5 });
   const rows = ([
     ['IMDb', '/imdb.svg', t.rating?.toFixed(1), `${num(t.votes)} votes`, t.imdbId && `https://www.imdb.com/title/${t.imdbId}/`],
-    // Nobody gives the address of a title on these two, so they open a search for it.
-    ['Rotten Tomatoes', '/rottentomatoes.svg', s.tomatoes && `${s.tomatoes}%`, 'critics', s.tomatoes && `https://www.rottentomatoes.com/search?search=${find}`],
-    ['Metacritic', '/metacritic.svg', s.metacritic, 'critics', s.metacritic && `https://www.metacritic.com/search/${find}/`],
+    ['Rotten Tomatoes', '/rottentomatoes.svg', s.tomatoes && `${s.tomatoes}%`, 'critics', s.tomatoes && `https://www.rottentomatoes.com/${pages?.tomatoes ?? `search?search=${find}`}`],
+    ['Metacritic', '/metacritic.svg', s.metacritic, 'critics', s.metacritic && `https://www.metacritic.com/${pages?.metacritic ?? `search/${find}`}/`],
     ['TMDB', '/tmdb.svg', x?.tmdbRating && `${Math.round(x.tmdbRating * 10)}%`, `${num(x?.tmdbVotes ?? 0)} votes`, !waiting && t.tmdbId && `https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`],
   ] as [string, string, string | number | null, string, string | false | null][]).filter(([, , v, , url]) => v || url);
   return (rows.length > 0 || waiting) && <ul className="ratings num" aria-label="Ratings">{rows.map(([name, logo, v, from, url]) => {
@@ -103,15 +137,15 @@ function Ratings({ t, x, waiting }: { t: any; x: any; waiting: boolean }) {
     return <li key={name}>{url ? <a href={url} target="_blank" rel="noreferrer" title={`Open on ${name}`}>{inside}</a> : <span>{inside}</span>}</li>;
   })}{waiting && [84, 70, 96].map((w) => <li key={w} className="bones" aria-hidden><Bone w={w} h={24} /></li>)}</ul>;
 }
-function About({ x, show }: { x: any; show: boolean }) {
+function Facts({ t, x, waiting }: { t: any; x: any; waiting: boolean }) {
+  const show = t.kind === 'show', writers: string[] = x?.writers ?? [];
   const facts = ([
-    [x.directors?.length > 1 ? 'Directors' : 'Director', x.directors?.join(', ')], ['Created by', x.creators?.join(', ')], [x.writers?.length > 1 ? 'Writers' : 'Writer', x.writers?.join(', ')],
-    [show ? 'First aired' : 'Released', x.released && fmtDate(x.released)], ['Age rating', x.certificates && ageRating(x.certificates)], [show ? 'Network' : 'Studio', x.companies?.join(', ')],
-  ] as [string, string | undefined][]).filter(([, v]) => v);
-  return <>
-    {facts.length > 0 && <dl className="about">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
-    {x.cast?.length > 0 && <section><h2>Cast</h2><ul className="cast" tabIndex={0} aria-label="Cast">{x.cast.map((p: any, i: number) => <li key={i}><Photo {...p} /><b>{p.name}</b>{p.role && <span className="soft">{p.role}</span>}</li>)}</ul></section>}
-  </>;
+    [show ? 'First aired' : 'Released', x?.released && fmtDate(x.released)], [writers.length > 1 ? 'Writers' : 'Writer', writers.join(', ')], [show ? 'Network' : 'Studio', x?.companies?.join(', ')],
+    [t.languages.length > 1 ? 'Languages' : 'Language', t.languages.map(languageName).join(', ')], [t.countries.length > 1 ? 'Countries' : 'Country', t.countries.map(countryName).join(', ')],
+    ['In your library', t.library.length > 0 && t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)', display: 'block' }}>{l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)],
+    ['In your lists', t.lists.length > 0 && <span className="chips">{t.lists.map((l: any) => <Link key={l.id} className="chip" to={`/lists/${l.id}`}>{l.name}</Link>)}</span>],
+  ] as [string, ReactNode][]).filter(([, v]) => v);
+  return (facts.length > 0 || waiting) && <dl className="about">{waiting && [110, 150, 90].map((w) => <div key={w} className="lines bones" aria-hidden><Bone w={64} h={11} /><Bone w={w} /></div>)}{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 function Photo({ name, photo }: { name: string; photo: string | null }) {
   const [bad, setBad] = useState(false);

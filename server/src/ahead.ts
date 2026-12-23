@@ -4,13 +4,16 @@ import { all } from './db.ts';
 import { details } from './details.ts';
 import { ageRatings, facets } from './facts.ts';
 import type { JobContext } from './jobs.ts';
+import { errText, log } from './log.ts';
 import { poster, refreshShowOnce } from './metadata.ts';
+import { BATCH, findPages, withoutPages } from './pages.ts';
 import { hasTmdb } from './sources.ts';
 import type { Title } from './titles.ts';
 
 /** Work done before anybody asks, so that pages do not wait for other servers or for sums over the whole catalogue. */
 const POSTERS = 8000; // about 600 MB in all
 const DETAILS = 200; // for one run
+const PAGES = 2000; // links for one run
 const GIVE_UP = 3; // failures in a row: the other side is down, and the next run is soon enough
 const WEEK = 7 * 86400_000;
 const pause = () => new Promise((r) => setImmediate(r));
@@ -27,8 +30,17 @@ const CLOSE = `SELECT title_id FROM suggestions UNION SELECT title_id FROM user_
   UNION SELECT title_id FROM plays WHERE watched_at > ? UNION SELECT title_id FROM list_items WHERE position < 60 UNION SELECT title_id FROM chart_titles WHERE rank <= 60`;
 const month = () => new Date(Date.now() - 30 * 86400_000).toISOString();
 
+/** Links to Rotten Tomatoes and Metacritic, many titles to a question. */
+async function linkAhead(c: JobContext) {
+  const want = withoutPages(all<{ id: number }>(`SELECT title_id id FROM (${CLOSE})`, month()).map((x) => x.id), PAGES);
+  try {
+    for (let i = 0; i < want.length && !c.stopping(); i += BATCH) await findPages(want.slice(i, i + BATCH));
+  } catch (e) { log.warn('Could not ask Wikidata for pages', { error: errText(e) }); }
+}
+
 export async function getAhead(c: JobContext) {
   await countChoices();
+  await linkAhead(c);
   if (!hasTmdb()) return { posters: 0, titles: 0 };
   // Titles somebody is likely to open next, without what was read this week.
   const old = new Date(Date.now() - WEEK).toISOString();

@@ -267,6 +267,10 @@ const migrations: string[] = [
   DROP TABLE streaming_titles;
   DROP TABLE streaming_charts;
   `,
+  `
+  -- Where a title is on Rotten Tomatoes and Metacritic. Looked up again when needed, so backups leave it out.
+  CREATE TABLE title_pages (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, tomatoes TEXT, metacritic TEXT, fetched_at TEXT NOT NULL);
+  `,
 ];
 
 export function openDb(file: string): Db {

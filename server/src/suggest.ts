@@ -103,24 +103,36 @@ function tasteOf(seen: Opinion[], base: Usual) {
 
 // ---- Titles that go with a title, from TMDB ----
 const similarTo = (id: number) => get<{ data: string; fetched_at: string }>('SELECT data, fetched_at FROM similar_titles WHERE title_id = ?', id);
+const outdated = (t: Title) => { const have = similarTo(t.id); return !!t.tmdb_id && (!have || Date.now() - Date.parse(have.fetched_at) > KEEP); };
+async function askSimilar({ id, kind, tmdb_id }: Title) {
+  const save = (found?: number[]) => run(`INSERT INTO similar_titles VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ${found ? 'data = excluded.data, ' : ''}fetched_at = excluded.fetched_at`, id, JSON.stringify(found ?? []), now());
+  try {
+    const r = await tmdb<{ results?: any[] }>(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdb_id}/recommendations`);
+    save((r.results ?? []).map((x) => matchTitle({ kind, ids: { tmdb: x.id }, title: x.title ?? x.name, year: Number(String(x.release_date ?? x.first_air_date ?? '').slice(0, 4)) || undefined }).row?.id).filter((x): x is number => !!x && x !== id));
+  } catch (e) {
+    if ((e as { status?: number }).status !== 404) throw e;
+    save();
+  }
+}
 async function learn(seeds: Opinion[], c?: Pick<JobContext, 'stopping'>) {
   if (!hasTmdb()) return;
-  const queue = seeds.filter((s) => { const have = similarTo(s.title.id); return s.title.tmdb_id && (!have || Date.now() - Date.parse(have.fetched_at) > KEEP); }).slice(0, LOOKUPS);
+  const queue = seeds.map((s) => s.title).filter(outdated).slice(0, LOOKUPS);
   let down = false;
   await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let s = queue.shift(); s && !down && !c?.stopping(); s = queue.shift()) {
-      const { id, kind, tmdb_id } = s.title;
-      try {
-        const r = await tmdb<{ results?: any[] }>(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdb_id}/recommendations`);
-        const found = (r.results ?? []).map((x) => matchTitle({ kind, ids: { tmdb: x.id }, title: x.title ?? x.name, year: Number(String(x.release_date ?? x.first_air_date ?? '').slice(0, 4)) || undefined }).row?.id).filter((x) => x && x !== id);
-        run('INSERT INTO similar_titles VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at', id, JSON.stringify(found), now());
-      } catch (e) {
-        if ((e as { status?: number }).status === 404) { run('INSERT INTO similar_titles VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET fetched_at = excluded.fetched_at', id, '[]', now()); continue; }
+    for (let t = queue.shift(); t && !down && !c?.stopping(); t = queue.shift()) {
+      try { await askSimilar(t); } catch (e) {
         down = true; // older answers and the catalogue still give suggestions
         log.warn('Could not ask TMDB for similar titles', { error: errText(e) });
       }
     }
   }));
+}
+/** Titles that go with this one, without those somebody dropped or turned down. An older answer is better than none. */
+export async function moreLike(uid: number, t: Title, limit = 18): Promise<Title[]> {
+  if (hasTmdb() && outdated(t)) await askSimilar(t).catch((e) => log.warn('Could not ask TMDB for similar titles', { title: t.title, error: errText(e) }));
+  return all<Title>(`SELECT t.* FROM json_each((SELECT data FROM similar_titles WHERE title_id = @id)) j JOIN titles t ON t.id = j.value
+    WHERE NOT EXISTS (SELECT 1 FROM rejected_titles r WHERE r.user_id = @uid AND r.title_id = t.id) AND NOT EXISTS (SELECT 1 FROM user_titles u WHERE u.user_id = @uid AND u.title_id = t.id AND u.dropped_at IS NOT NULL)
+    ORDER BY j.key LIMIT @limit`, { id: t.id, uid, limit });
 }
 
 // ---- Choosing ----

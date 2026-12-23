@@ -38,6 +38,7 @@ export const config = {
   mdblistUrl: (env.MDBLIST_URL || 'https://mdblist.com').replace(/\/+$/, ''),
   stevenluUrl: (env.STEVENLU_URL || 'https://popular-movies-data.stevenlu.com').replace(/\/+$/, ''),
   traktUrl: (env.TRAKT_URL || 'https://api.trakt.tv').replace(/\/+$/, ''),
+  wikidataUrl: env.WIKIDATA_URL || 'https://query.wikidata.org/sparql',
   backgroundJobs: bool(env.BACKGROUND_JOBS, true),
   oidc: {
     issuer: env.OIDC_ISSUER || undefined,

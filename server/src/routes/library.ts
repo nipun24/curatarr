@@ -10,11 +10,12 @@ import { checkReferences, countMatches, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
 import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
+import { pagesOf } from '../pages.ts';
 import { plexLink } from '../plex.ts';
 import { searchBest } from '../search.ts';
 import { publicTitle, resolveTitle, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
-import { keepFresh, reject, SIZE, suggested } from '../suggest.ts';
+import { keepFresh, moreLike, reject, SIZE, suggested } from '../suggest.ts';
 import { ensureCharts, searchCharts } from '../charts.ts';
 import * as track from '../tracking.ts';
 import { idOf, parse } from './util.ts';
@@ -208,6 +209,8 @@ export default async function (app: FastifyInstance) {
   });
   // Separate from the title itself, so a slow source never holds up the page.
   app.get('/titles/:id/details', async (req) => details(getTitle(idOf(req.params))));
+  app.get('/titles/:id/pages', async (req) => pagesOf(getTitle(idOf(req.params))));
+  app.get('/titles/:id/similar', async (req) => decorate(req.user!.id, await moreLike(req.user!.id, getTitle(idOf(req.params)))));
   app.get('/cast/:name', { config: { rateLimit: false } }, async (req, reply) => {
     const { name } = parse(z.object({ name: z.string().regex(PHOTO) }), req.params);
     const file = await castPhoto(name);
