@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ExternalLink, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
+import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, Play, RefreshCw, Send, Tv } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode } from '../api.ts';
@@ -54,8 +54,7 @@ function Detail({ t }: { t: any }) {
       <div className="row"><Stars value={s.rating} onRate={(rating) => state.mutate({ rating })} /><span className="soft num">{s.rating ? `You rated it ${s.rating}/10` : 'Rate it'}</span></div>
       {x?.tagline && <p className="tagline">{x.tagline}</p>}
       {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : t.kind === 'movie' && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
-      <div className="places small">{(t.library.length > 0 || t.lists.length > 0) && <div>{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.length > 0 && <span className="soft">In your lists</span>}{t.lists.map((l: any) => <Link key={l.id} className="chip" to={`/lists/${l.id}`}>{l.name}</Link>)}</div>}
-        {(t.imdbId || t.tmdbId || t.tvdbId) && <div><span className="soft">Look up on</span>{t.imdbId && <a href={`https://www.imdb.com/title/${t.imdbId}/`} target="_blank" rel="noreferrer">IMDb<ExternalLink size={12} aria-hidden /></a>}{t.tmdbId && <a href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`} target="_blank" rel="noreferrer">TMDB<ExternalLink size={12} aria-hidden /></a>}{t.tvdbId && <a href={`https://thetvdb.com/?tab=series&id=${t.tvdbId}`} target="_blank" rel="noreferrer">TVDB<ExternalLink size={12} aria-hidden /></a>}</div>}</div>
+      <div className="places small">{(t.library.length > 0 || t.lists.length > 0) && <div>{t.library.map((l: any) => <span key={l.id} style={{ color: 'var(--lib)' }}>In {l.name}{l.hasFile ? '' : ', not downloaded yet'}</span>)}{t.lists.length > 0 && <span className="soft">In your lists</span>}{t.lists.map((l: any) => <Link key={l.id} className="chip" to={`/lists/${l.id}`}>{l.name}</Link>)}</div>}</div>
       {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
       {waiting && <Bones label="Loading the cast and details"><AboutBones /></Bones>}
       {x && <About x={x} show={t.kind === 'show'} />}
@@ -89,13 +88,20 @@ const TitleBones = () => <Bones label="Loading" className="detail">
   <div className="lines"><Bone w="min(100%, 380px)" h={46} r={8} /><Bone w="min(80%, 300px)" /><Bone w="min(90%, 330px)" h={24} /><Bone w="min(100%, 460px)" h={38} r={8} /></div>
   <div className="below" style={{ gridColumn: 2 }}><SummaryBones /><AboutBones /></div>
 </Bones>;
+/** Each score is also the way to its site. A site without a score still gets its logo, when the title's own page there is known. */
 function Ratings({ t, x, waiting }: { t: any; x: any; waiting: boolean }) {
-  const s = x?.scores ?? {};
+  const s = x?.scores ?? {}, find = encodeURIComponent(t.title);
   const rows = ([
-    ['IMDb', '/imdb.svg', t.rating?.toFixed(1), `${num(t.votes)} votes`], ['Rotten Tomatoes', '/rottentomatoes.svg', s.tomatoes && `${s.tomatoes}%`, 'critics'],
-    ['Metacritic', '/metacritic.svg', s.metacritic, 'critics'], ['TMDB', '/tmdb.svg', x?.tmdbRating && `${Math.round(x.tmdbRating * 10)}%`, x && `${num(x.tmdbVotes ?? 0)} votes`],
-  ] as [string, string, string | number | null, string][]).filter(([, , v]) => v);
-  return (rows.length > 0 || waiting) && <ul className="ratings num" aria-label="Ratings">{rows.map(([name, logo, v, from]) => <li key={name} title={`${name}, ${from}`}><img src={logo} alt={name} />{v}</li>)}{waiting && [84, 70, 96].map((w) => <li key={w} className="bones" aria-hidden><Bone w={w} h={24} /></li>)}</ul>;
+    ['IMDb', '/imdb.svg', t.rating?.toFixed(1), `${num(t.votes)} votes`, t.imdbId && `https://www.imdb.com/title/${t.imdbId}/`],
+    // Nobody gives the address of a title on these two, so they open a search for it.
+    ['Rotten Tomatoes', '/rottentomatoes.svg', s.tomatoes && `${s.tomatoes}%`, 'critics', s.tomatoes && `https://www.rottentomatoes.com/search?search=${find}`],
+    ['Metacritic', '/metacritic.svg', s.metacritic, 'critics', s.metacritic && `https://www.metacritic.com/search/${find}/`],
+    ['TMDB', '/tmdb.svg', x?.tmdbRating && `${Math.round(x.tmdbRating * 10)}%`, `${num(x?.tmdbVotes ?? 0)} votes`, !waiting && t.tmdbId && `https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`],
+  ] as [string, string, string | number | null, string, string | false | null][]).filter(([, , v, , url]) => v || url);
+  return (rows.length > 0 || waiting) && <ul className="ratings num" aria-label="Ratings">{rows.map(([name, logo, v, from, url]) => {
+    const inside = <><b><img src={logo} alt={name} />{v}</b>{v && <small className="small soft">{from}</small>}</>;
+    return <li key={name}>{url ? <a href={url} target="_blank" rel="noreferrer" title={`Open on ${name}`}>{inside}</a> : <span>{inside}</span>}</li>;
+  })}{waiting && [84, 70, 96].map((w) => <li key={w} className="bones" aria-hidden><Bone w={w} h={24} /></li>)}</ul>;
 }
 function About({ x, show }: { x: any; show: boolean }) {
   const facts = ([

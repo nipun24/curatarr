@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A saved list can be searched by title.
+- On a title's page, each rating is the link to its site, with the number of votes below it. The separate row of links is gone.
 
 ## 1.5.0
 
