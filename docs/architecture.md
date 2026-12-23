@@ -57,7 +57,7 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 
 **Deleted plays.** Plex and Jellyfin report their whole history again and again, so deletions are kept in `removed_plays`. A play that began after the deletion is treated as new.
 
-**Reading Jellyfin.** It stores one date for each person and item, so `jellyfin_seen` keeps the date last read, and only a different one is a new viewing. Reads go newest first and stop a day before the last read; once a day they go to the end, for items marked as watched with an older date.
+**Reading Jellyfin.** It stores one date for each person and item, so `jellyfin_seen` keeps the date last read, and only a different one is a new viewing. The date already moves when somebody starts an item again, so a repeat with a saved position is skipped, and the activity log tells a finished one from one left in the first minutes. Reads go newest first and stop a day before the last read; once a day they go to the end, for items marked as watched with an older date.
 
 **Reading Plex.** Each sync continues a day before the last play it saw. `rereadPlex` starts again from the chosen starting point, and makes a running sync start over, so a change made meanwhile is not skipped. Plays without a match go to `plex_missed`. The library is read separately into `plex_library`, by ID only, for links into Plex.
 

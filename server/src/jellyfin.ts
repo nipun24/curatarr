@@ -1,5 +1,6 @@
 import { all, get, run, tx } from './db.ts';
 import { enqueue } from './jobs.ts';
+import { errText, log } from './log.ts';
 import { HttpError, json } from './net.ts';
 import { getRaw, getSettings, setRaw } from './settings.ts';
 import { ensureEpisode, matchTitle, resolveTitle, type Ids, type Title } from './titles.ts';
@@ -7,12 +8,13 @@ import { addPlay } from './tracking.ts';
 
 /**
  * Jellyfin keeps no list of plays, only when each person last watched each item. So what was read is remembered in `jellyfin_seen`,
- * and only a new date counts as a new viewing. The date is when it began to play.
+ * and only a new date counts as a new viewing. The date moves along while something plays, and an item watched before stays marked as
+ * watched even when somebody starts it again and gives up. So a repeat only counts once it was played to the end.
  */
 type Conn = { url: string; token: string };
 interface Item {
   Id: string; Name?: string; Type: string; ProductionYear?: number; ProviderIds?: Record<string, string | null>; CriticRating?: number;
-  SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; IndexNumberEnd?: number; UserData?: { LastPlayedDate?: string };
+  SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; IndexNumberEnd?: number; RunTimeTicks?: number; UserData?: { LastPlayedDate?: string; PlaybackPositionTicks?: number; PlayCount?: number };
 }
 interface Page { Items?: Item[]; TotalRecordCount?: number }
 const DAY = 86400_000;
@@ -77,6 +79,37 @@ function resolveItem(m: Item, shows: Shows): { title: Title; episodes: (number |
   return title && { title, episodes: Array.from({ length: last - first + 1 }, (_, i) => ensureEpisode(title.id, season, first + i)) };
 }
 
+type Sitting = { start: number; stop?: number };
+const plain = (id: string) => id.replaceAll('-', '').toLowerCase();
+/** When each person started and stopped each item, from the server's activity log. Without a log, every repeat counts. */
+async function sittings(since: number) {
+  const out = new Map<string, Sitting[]>();
+  try {
+    const events: { Type: string; ItemId?: string; UserId: string; Date: string }[] = [];
+    for (let start = 0; start < 20_000;) {
+      const page = await jellyfin<{ Items?: typeof events; TotalRecordCount?: number }>('/System/ActivityLog/Entries', { minDate: new Date(since).toISOString(), hasUserId: true, startIndex: start, limit: 1000 });
+      const rows = page.Items ?? [];
+      events.push(...rows);
+      start += rows.length;
+      if (!rows.length || start >= (page.TotalRecordCount ?? 0)) break;
+    }
+    for (const e of events.filter((e) => e.ItemId && e.Type.startsWith('VideoPlayback')).sort((a, b) => Date.parse(a.Date) - Date.parse(b.Date))) {
+      const key = `${plain(e.UserId)} ${plain(e.ItemId!)}`, list = out.get(key) ?? [], at = Date.parse(e.Date), last = list.at(-1);
+      out.set(key, list);
+      if (e.Type === 'VideoPlayback') list.push({ start: at });
+      else if (e.Type === 'VideoPlaybackStopped' && last && !last.stop) last.stop = at;
+    }
+  } catch (e) { log.warn('Could not read the activity log of Jellyfin', { error: errText(e) }); }
+  return out;
+}
+/** What became of a repeat that has no position left. Jellyfin also forgets the position when somebody stops in the first 5%. */
+function repeated(list: Sitting[], runtime: number): 'watched' | 'playing' | 'left' {
+  const last = list.at(-1);
+  if (!last) return 'watched'; // marked by hand
+  if (!last.stop && Date.now() - last.start < DAY / 2) return 'playing';
+  return list.reduce((n, s) => n + (s.stop ?? s.start + DAY) - s.start, 0) < runtime * 0.05 ? 'left' : 'watched';
+}
+
 let rereads = 0;
 /**
  * Reads everything again from the chosen starting point. A sync that is already running starts over, so it cannot skip what changed.
@@ -115,7 +148,8 @@ async function readPlayed(progress: (m: string) => void, changed: () => boolean)
   const full = !last.at || !last.full || started - last.full > DAY, until = last.at! - DAY;
   if (!last.at) run('DELETE FROM jellyfin_missed WHERE dismissed = 0');
   const shows: Shows = new Map();
-  let read = 0, added = 0, unmatched = 0;
+  const saw = (account: string, item: string, played: string) => run('INSERT INTO jellyfin_seen VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET played_at = excluded.played_at', account, item, played);
+  let read = 0, added = 0, unmatched = 0, logged: Awaited<ReturnType<typeof sittings>> | undefined;
   for (const a of all<{ account_id: string; user_id: number }>('SELECT account_id, user_id FROM jellyfin_accounts WHERE user_id IS NOT NULL')) {
     const seen = new Map(all<{ item_id: string; played_at: string }>('SELECT item_id, played_at FROM jellyfin_seen WHERE account_id = ?', a.account_id).map((r) => [r.item_id, r.played_at]));
     for (let start = 0; ;) {
@@ -123,16 +157,26 @@ async function readPlayed(progress: (m: string) => void, changed: () => boolean)
       const rows = (page.Items ?? []).map((m) => ({ m, played: m.UserData?.LastPlayedDate ?? '', at: Date.parse(m.UserData?.LastPlayedDate ?? '') }));
       const fresh = rows.filter((r) => r.at && r.at >= from * 1000 && seen.get(r.m.Id) !== r.played);
       await loadShows(fresh.map((r) => r.m), shows);
+      // With a starting point, what was watched before it was never read, so there the number of plays tells.
+      const again = new Set(fresh.filter(({ m }) => seen.has(m.Id) || (from > 0 && (m.UserData!.PlayCount ?? 0) > 1)));
+      const before = (m: Item) => Date.parse(seen.get(m.Id) ?? '') || from * 1000;
+      const unsure = [...again].filter((r) => !r.m.UserData!.PlaybackPositionTicks && Date.now() - r.at < 30 * DAY);
+      if (unsure.length) logged ??= await sittings(Math.max(Date.now() - 30 * DAY, Math.min(...unsure.map((r) => before(r.m)))));
       if (changed()) return undefined;
       tx(() => {
-        for (const { m, played, at } of fresh) {
+        for (const r of fresh) {
+          const { m, played, at } = r;
+          if ((again.has(r) || from > 0) && m.UserData!.PlaybackPositionTicks) continue; // under way, or left halfway
+          const how = unsure.includes(r) ? repeated((logged!.get(`${plain(a.account_id)} ${plain(m.Id)}`) ?? []).filter((s) => !s.stop || s.stop > before(m)), (m.RunTimeTicks ?? 0) / 10_000) : 'watched';
+          if (how === 'playing') continue;
+          if (how === 'left') { saw(a.account_id, m.Id, played); continue; }
           read++;
           const hit = resolveItem(m, shows), episode = m.Type === 'Episode';
           const missed = [a.account_id, episode ? 'episode' : 'movie', (episode ? m.SeriesName : undefined) ?? m.Name ?? 'Unknown', m.ParentIndexNumber ?? null, m.IndexNumber ?? null, Math.floor(at / 1000)];
           if (!hit) { unmatched++; run('INSERT INTO jellyfin_missed (account_id, type, title, season, number, viewed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', ...missed); continue; }
           run('DELETE FROM jellyfin_missed WHERE account_id = ? AND type = ? AND title = ? AND season IS ? AND number IS ? AND viewed_at = ?', ...missed);
           for (const episodeId of hit.episodes) if (addPlay({ userId: a.user_id, titleId: hit.title.id, episodeId, at: new Date(at).toISOString(), source: 'jellyfin' })) added++;
-          run('INSERT INTO jellyfin_seen VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET played_at = excluded.played_at', a.account_id, m.Id, played);
+          saw(a.account_id, m.Id, played);
         }
       });
       start += rows.length;

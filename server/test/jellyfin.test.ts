@@ -10,12 +10,14 @@ const played: Record<string, any[]> = {
     { ...movies[1], UserData: at('2024-01-03T20:00:00.0000000Z') }, { ...ep(4), UserData: { Played: true } }],
   u2: [{ ...movies[0], UserData: at('2024-03-01T20:00:00.0000000Z') }],
 };
+let activity: any[] | undefined = [];
 let onItems: (() => Promise<unknown>) | undefined;
 const jf = await mock(async (r) => {
   if (r.headers.authorization !== 'MediaBrowser Token="jk"') return { status: 401, body: {} };
   const u = new URL(r.url, 'http://x'), q = u.searchParams;
   if (u.pathname === '/System/Info') return { body: { Id: 'srv', ServerName: 'Den' } };
   if (u.pathname === '/Users') return { body: [{ Id: 'u1', Name: 'Alice' }, { Id: 'u2', Name: 'kid' }] };
+  if (u.pathname === '/System/ActivityLog/Entries') return activity ? { body: { Items: activity, TotalRecordCount: activity.length } } : { status: 403, body: {} };
   if (u.pathname !== '/Items') return undefined;
   const f = onItems; if (q.get('userId')) { onItems = undefined; await f?.(); }
   let rows = [...shows, ...movies];
@@ -46,6 +48,27 @@ test('what was watched in Jellyfin is read for the people matched to it, once', 
   played.u1![0].UserData = at('2025-06-01T20:00:00.0000000Z'); // watched again
   expect(await sync()).toMatchObject({ added: 1, unmatched: 1 }); // the one nobody recognised is tried again
   expect(plays().filter((p) => p.startsWith('Dune'))).toEqual(['Dune 2024-02-01', 'Dune 2025-06-01']);
+});
+
+test('starting something again only counts once it is finished', async () => {
+  const dune = played.u1![0], ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString(), n = () => plays().filter((p) => p.startsWith('Dune')).length, was = n();
+  const log = (Type: string, min: number) => ({ Type, ItemId: 'm1', UserId: 'u1', Date: ago(min) });
+  dune.RunTimeTicks = 150 * 60 * 1e7;
+  dune.UserData = { ...at(ago(100)), PlaybackPositionTicks: 5e9 }; // under way, or left halfway
+  await sync(); expect(n()).toBe(was);
+  dune.UserData = at(ago(99)); activity = [log('VideoPlayback', 100)]; // the first minutes leave no position
+  await sync(); expect(n()).toBe(was);
+  activity = [log('VideoPlaybackStopped', 98), log('VideoPlayback', 100)]; // and gave up there
+  await sync(); await sync(); expect(n()).toBe(was);
+  dune.UserData = at(ago(1)); activity = [log('VideoPlaybackStopped', 1), log('VideoPlayback', 90), ...activity];
+  await sync(); expect(n()).toBe(was + 1);
+  await sync(); expect(n()).toBe(was + 1);
+  // A server that does not share its log: a repeat counts, as it did.
+  activity = undefined;
+  t.run("DELETE FROM plays WHERE watched_at > '2026-01-01'"); dune.UserData = at(ago(0.5));
+  await sync(); expect(n()).toBe(was + 1);
+  t.run("DELETE FROM plays WHERE watched_at > '2026-01-01'"); activity = []; dune.UserData = at('2025-06-01T20:00:00.0000000Z');
+  await sync();
 });
 
 test('an old date set in Jellyfin is found by the daily full read, and only then', async () => {
@@ -101,6 +124,9 @@ test('it can start from now, survives a backup, and can be disconnected', async 
   t.run("DELETE FROM plays WHERE source = 'jellyfin'"); t.run('DELETE FROM removed_plays');
   await c.put('jellyfin', { url: jf.url, token: 'jk', history: 'new' }); await t.idle();
   expect(plays()).toEqual([]);
+  // Watched long before, and only looked at now: not a new viewing. Then one that is.
+  played.u1![2].UserData = { ...at(new Date(Date.now() + 4000).toISOString()), PlaybackPositionTicks: 5e9, PlayCount: 2 };
+  expect(await sync()).toMatchObject({ added: 0 });
   played.u1![1].UserData = at(new Date(Date.now() + 5000).toISOString());
   expect(await sync()).toMatchObject({ added: 1 });
   await c.post('jellyfin/read', { everything: true }); await t.idle();

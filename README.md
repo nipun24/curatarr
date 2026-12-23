@@ -90,7 +90,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag            | What you get                        |
 | -------------- | ----------------------------------- |
 | `latest`       | The newest build of the main branch |
-| `1.6.0`, `1.6` | A fixed release |
+| `1.6.1`, `1.6` | A fixed release |
 | `sha-…`        | One exact build, to go back to      |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
@@ -155,7 +155,7 @@ Movies and shows on your server get an **Open in Plex** button, for administrato
 
 Make a key in Jellyfin under Dashboard, API Keys, and enter it with the server's address under Settings, Plex and Jellyfin. What people watch is read every 5 minutes; no plugin is needed. Then choose which Jellyfin account belongs to whom.
 
-Jellyfin remembers only the last time each item was watched, not every time, so older repeat viewings cannot be read. Each time you watch something again from then on, it is added. Items marked as watched without a date are left out.
+Jellyfin remembers only the last time each item was watched, not every time, so older repeat viewings cannot be read. Each time you watch something again from then on, it is added once you finish it. Items marked as watched without a date are left out.
 
 Movies and shows on the server get an **Open in Jellyfin** button. If you open Jellyfin at another address than Curatarr does, such as `https://jellyfin.example.com`, enter it under Links to Jellyfin.
 

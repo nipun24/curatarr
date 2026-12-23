@@ -1,5 +1,9 @@
 # Changes
 
+## 1.6.1
+
+- Starting something again in Jellyfin only counts as another viewing once it is finished. Before, it was added as soon as it began, even if you stopped after a minute.
+
 ## 1.6.0
 
 - Jellyfin can be connected like Plex, under Settings, Plex and Jellyfin. What each person watches is recorded within minutes, without a plugin, and titles on the server get an “Open in Jellyfin” button.
