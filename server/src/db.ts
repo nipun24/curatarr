@@ -271,6 +271,17 @@ const migrations: string[] = [
   -- Where a title is on Rotten Tomatoes and Metacritic. Looked up again when needed, so backups leave it out.
   CREATE TABLE title_pages (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, tomatoes TEXT, metacritic TEXT, fetched_at TEXT NOT NULL);
   `,
+  `
+  -- Jellyfin, beside Plex. It only says when an item was last watched, so \`jellyfin_seen\` keeps what was read.
+  CREATE TABLE jellyfin_accounts (account_id TEXT PRIMARY KEY, name TEXT NOT NULL, user_id INTEGER REFERENCES users ON DELETE SET NULL) WITHOUT ROWID;
+  CREATE TABLE jellyfin_seen (account_id TEXT NOT NULL, item_id TEXT NOT NULL, played_at TEXT NOT NULL, PRIMARY KEY (account_id, item_id)) WITHOUT ROWID;
+  CREATE TABLE jellyfin_missed (
+    account_id TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, season INTEGER, number INTEGER, viewed_at INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE UNIQUE INDEX jellyfin_missed_play ON jellyfin_missed(account_id, viewed_at, type, title, coalesce(season, -1), coalesce(number, -1));
+  -- Read again every hour, so backups leave it out.
+  CREATE TABLE jellyfin_library (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, item_id TEXT NOT NULL);
+  `,
 ];
 
 export function openDb(file: string): Db {

@@ -1,6 +1,7 @@
 import { instances, lookup } from './arr.ts';
 import { get, run } from './db.ts';
 import { certificates } from './facts.ts';
+import { jellyfinCritics, jellyfinKey } from './jellyfin.ts';
 import { errText, log } from './log.ts';
 import { plex, plexKey } from './plex.ts';
 import { describe, hasTmdb, tmdb } from './sources.ts';
@@ -16,7 +17,7 @@ interface About {
   cast: { name: string; role: string | null; photo: string | null }[];
 }
 /** `problem`: why TMDB could not be read last time. */
-interface Details { about?: About; radarr?: Scores; plex?: Scores; problem?: string }
+interface Details { about?: About; radarr?: Scores; plex?: Scores; jellyfin?: Scores; problem?: string }
 
 const DAY = 86400_000, KEEP = 7 * DAY, RETRY = 15_000;
 const names = (xs: any[] | undefined, n = 3): string[] => [...new Set((xs ?? []).map((x) => x.name as string).filter(Boolean))].slice(0, n);
@@ -65,11 +66,12 @@ export const detailsBusy = () => inflight.size > 0;
 
 /** Cast, crew and scores. Fetched when somebody opens a title, and kept so that they stay if a source goes away. */
 export async function details(t: Title) {
-  const key = plexKey(t.id);
+  const key = plexKey(t.id), item = jellyfinKey(t.id);
   const parts: [keyof Details, () => Promise<any>][] = [];
   if (hasTmdb()) parts.push(['about', () => fromTmdb(t)]);
   if (t.kind === 'movie' && instances('movie').length) parts.push(['radarr', () => fromRadarr(t)]);
   if (key) parts.push(['plex', async () => plexScores((await plex<{ Metadata?: any[] }>(`/library/metadata/${encodeURIComponent(key)}`, undefined, 6000)).Metadata?.[0])]);
+  if (item) parts.push(['jellyfin', async () => ({ tomatoes: percent(await jellyfinCritics(item)) })]);
   const current = () => get<Title>('SELECT * FROM titles WHERE id = ?', t.id) ?? t;
   // With the TMDB ID in it, details are fetched again as soon as a title gets an ID or a different one.
   const sources = () => `${parts.map(([n]) => n).join(',')}:${current().tmdb_id ?? ''}`;
@@ -102,6 +104,6 @@ export async function details(t: Title) {
     await work;
   }
   const d: Details = JSON.parse(read()?.data ?? '{}');
-  const pick = (k: keyof Scores) => d.plex?.[k] ?? d.radarr?.[k] ?? null;
+  const pick = (k: keyof Scores) => d.plex?.[k] ?? d.radarr?.[k] ?? d.jellyfin?.[k] ?? null;
   return { ...d.about, problem: (hasTmdb() && !d.about && d.problem) || null, scores: { tomatoes: pick('tomatoes'), metacritic: pick('metacritic') } };
 }

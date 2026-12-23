@@ -6,15 +6,15 @@ import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } f
 import { useInstall } from '../install.ts';
 import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, Seg, useAct, usePageName, Version } from '../ui.tsx';
 
-const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['plex', 'Plex'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['lists', 'Popular lists'], ['system', 'System']];
+const TABS: [string, string][] = [['profile', 'Profile'], ['apps', 'Sonarr and Radarr'], ['media', 'Plex and Jellyfin'], ['users', 'Users'], ['sign-on', 'Single sign-on'], ['services', 'Services'], ['lists', 'Popular lists'], ['system', 'System']];
 export function Settings({ user, onLeave }: { user: User; onLeave: () => void }) {
   const { tab = 'profile' } = useParams();
   const admin = user.role === 'admin';
-  const at = admin ? tab : 'profile';
+  const at = !admin ? 'profile' : tab === 'plex' ? 'media' : tab; // Plex had a page of its own
   usePageName(at === 'profile' ? 'Settings' : `${TABS.find(([t]) => t === at)?.[1] ?? 'Settings'} settings`);
   return <><Head title="Settings"><Link className="btn quiet" to="/import">Import</Link><button className="btn quiet" onClick={onLeave}><LogOut size={16} />Sign out</button></Head>
     {admin && <div className="seg" style={{ marginBottom: 28 }}>{TABS.map(([t, l]) => <NavLink key={t} to={`/settings/${t}`} className={() => (t === at ? 'active' : '')}>{l}</NavLink>)}</div>}
-    <div className="settings">{at === 'apps' ? <Apps /> : at === 'plex' ? <Plex /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'lists' ? <PopularLists /> : at === 'system' ? <System /> : <Profile />}</div><p className="small soft" style={{ marginTop: 28 }}>Curatarr <Version /></p></>;
+    <div className="settings">{at === 'apps' ? <Apps /> : at === 'media' ? <Media /> : at === 'users' ? <Users me={user} /> : at === 'sign-on' ? <SignOn /> : at === 'services' ? <Services /> : at === 'lists' ? <PopularLists /> : at === 'system' ? <System /> : <Profile />}</div><p className="small soft" style={{ marginTop: 28 }}>Curatarr <Version /></p></>;
 }
 const Form = ({ onSubmit, children, busy, label = 'Save' }: { onSubmit: () => void; children: ReactNode; busy?: boolean; label?: string }) => <form className="panel stack" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}<div><button className="btn main" disabled={busy}>{busy ? 'Working…' : label}</button></div></form>;
 const useForm = <T extends object>(init: T) => { const [f, set] = useState(init); return [f, (p: Partial<T>) => set((x) => ({ ...x, ...p }))] as const; };
@@ -87,17 +87,43 @@ function ArrDialog({ i, onClose }: { i: any; onClose: () => void }) {
 }
 
 const busyJob = (j: any) => j?.status === 'running' || j?.status === 'queued';
-function Plex() {
-  const q = useQuery({ queryKey: ['plex'], queryFn: () => api('plex'), refetchInterval: (x) => (busyJob(x.state.data?.sync) ? 2000 : 30_000) });
-  const [history, setHistory] = useState<'all' | 'new'>('all'), [everything, setEverything] = useState(false);
+/** One of the two is enough, so the one in use opens first. */
+function Media() {
+  const plex = useServer('plex'), jellyfin = useServer('jellyfin');
+  const [pick, setPick] = useState<'plex' | 'jellyfin'>();
+  const at = pick ?? (jellyfin.data?.connected && !plex.data?.connected ? 'jellyfin' : 'plex');
+  if (!pick && (plex.isPending || jellyfin.isPending)) return <p className="soft" role="status">Loading…</p>;
+  return <><div><Seg label="Media server" value={at} onChange={setPick} options={[['plex', 'Plex'], ['jellyfin', 'Jellyfin']]} /></div>{at === 'plex' ? <Plex q={plex} /> : <Jellyfin q={jellyfin} />}</>;
+}
+const useServer = (server: string) => useQuery({ queryKey: [server], queryFn: () => api(server), refetchInterval: (x) => (busyJob(x.state.data?.sync) ? 2000 : 30_000) });
+type Server = ReturnType<typeof useServer>;
+type Plays = 'all' | 'new';
+const connected = (name: string, history: Plays) => (history === 'all' ? `Connected to ${name}. Reading its history.` : `Connected to ${name}. New plays are recorded from now on.`);
+const WhatToRead = ({ name, value, onChange }: { name: string; value: Plays; onChange: (v: Plays) => void }) => <div className="panel stack"><h2>What to read</h2><Field label="Plays to record" hint={value === 'all' ? 'If you already imported your history from Trakt or elsewhere, a viewing with a different date there is counted twice.' : 'Best if your past viewings are already here. You can still read older plays later.'}><select value={value} onChange={(e) => onChange(e.target.value as Plays)}><option value="all">Everything {name} remembers</option><option value="new">Only what is watched from now on</option></select></Field></div>;
+
+/** A connected media server. `children` is what only one of them has. */
+function Connected({ server, name, d, older, children }: { server: string; name: string; d: any; older: string; children: ReactNode }) {
+  const [everything, setEverything] = useState(false), [gone, setGone] = useState(false);
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('users') });
-  const [f, set] = useForm({ url: '', token: '' });
-  const [pin, setPin] = useState<{ id: number; url: string }>(), [servers, setServers] = useState<any[]>(), [gone, setGone] = useState(false);
-  const connect = useAct((b: { urls: string[]; token: string }) => put('plex', { ...b, history }), (r) => { setServers(undefined); say(history === 'all' ? `Connected to ${r.name}. Reading its history.` : `Connected to ${r.name}. New plays are recorded from now on.`); });
-  const read = useAct((b: { everything?: boolean }) => post('plex/read', b), 'Reading the Plex history');
-  const keep = useAct((m: any) => put('plex/missed', { type: m.type, title: m.title, dismissed: false })), dismiss = useAct((m: any) => put('plex/missed', { type: m.type, title: m.title, dismissed: true }), (_r, m) => say(`${m.title} dismissed`, () => keep.mutate(m)));
-  const map = useAct((b: object) => put('plex/accounts', { accounts: [b] }), 'Saved. The Plex history is being read for them.');
-  const off = useAct(() => del('plex'), 'Plex disconnected');
+  const read = useAct((b: { everything?: boolean }) => post(`${server}/read`, b), `Reading the ${name} history`);
+  const keep = useAct((m: any) => put(`${server}/missed`, { type: m.type, title: m.title, dismissed: false })), dismiss = useAct((m: any) => put(`${server}/missed`, { type: m.type, title: m.title, dismissed: true }), (_r, m) => say(`${m.title} dismissed`, () => keep.mutate(m)));
+  const map = useAct((b: object) => put(`${server}/accounts`, { accounts: [b] }), `Saved. The ${name} history is being read for them.`);
+  const off = useAct(() => del(server), `${name} disconnected`);
+  return <>
+    <div className="panel row between"><div className="grow" style={{ minWidth: 220 }}><h2>{name} is connected</h2><p className="soft">{d.url}</p><p className={`small ${d.sync?.status === 'failed' ? 'bad' : 'soft'}`} role="status">{busyJob(d.sync) ? d.sync.message ?? 'Reading the history' : d.sync?.status === 'failed' ? d.sync.error : d.sync ? `Read ${fmtAgo(d.sync.finishedAt)}, ${num(d.sync.result?.added ?? 0)} added` : 'Not read yet'}</p>{d.from && <p className="small soft">Only plays since {fmtDate(d.from)} are recorded.</p>}</div><div className="row">{d.from && <button className="btn" onClick={() => setEverything(true)}>Read older plays too</button>}<button className="btn quiet danger" onClick={() => setGone(true)}>Disconnect</button></div></div>
+    <div className="panel stack"><h2>Whose plays count for whom</h2><p className="soft">{d.accounts.some((a: any) => a.userId) ? 'Plays by accounts without a user are ignored.' : 'Nobody is matched yet, so nothing is recorded. Choose who each account belongs to.'}</p><div className="rows">{d.accounts.map((a: any) => <div key={a.id}><span className="grow">{a.name}</span><select style={{ width: 200 }} aria-label={`User for ${a.name}`} value={a.userId ?? ''} onChange={(e) => map.mutate({ id: a.id, userId: Number(e.target.value) || null })}><option value="">Ignore</option>{users.data?.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}</select></div>)}</div></div>
+    {children}
+    {d.missed.total > 0 && <div className="panel stack"><div className="row between"><h2>Plays that were not recognised</h2><button className="btn" disabled={read.isPending || busyJob(d.sync)} onClick={() => read.mutate({})}>Try again</button></div>
+      <p className="soft">{num(d.missed.total)} {d.missed.total === 1 ? 'play is' : 'plays are'} missing from your history. Choose Find and mark it as watched yourself, or fix the match in {name} and try again. Dismiss home videos and anything you do not track.</p>
+      <div className="rows missed">{d.missed.items.map((m: any) => <div key={m.type + m.title}><div className="grow"><b>{m.title}</b><p className="small soft">{[m.type === 'movie' ? 'Movie' : m.plays === 1 && m.number !== null ? `S${String(m.season ?? 0).padStart(2, '0')}E${String(m.number).padStart(2, '0')}` : 'Show', m.plays > 1 && `${num(m.plays)} plays`, m.accounts, `last on ${fmtDate(new Date(m.lastAt * 1000).toISOString())}`].filter(Boolean).join(', ')}</p></div><Link className="btn quiet" aria-label={`Find ${m.title}`} to={`/discover?${new URLSearchParams({ q: m.title })}`}>Find</Link><button className="btn quiet" aria-label={`Dismiss ${m.title}`} disabled={dismiss.isPending} onClick={() => dismiss.mutate(m)}>Dismiss</button></div>)}</div></div>}
+    {everything && <Confirm title="Read older plays too?" text={`${older} A viewing you also imported from Trakt or elsewhere is counted twice if the two dates are more than 6 hours apart. This cannot be undone in one step.`} action="Read everything" onYes={() => read.mutate({ everything: true })} onClose={() => setEverything(false)} />}
+    {gone && <Confirm title={`Disconnect ${name}?`} text="New plays are no longer recorded. Your history stays." action="Disconnect" onYes={() => off.mutate()} onClose={() => setGone(false)} />}
+  </>;
+}
+function Plex({ q }: { q: Server }) {
+  const [history, setHistory] = useState<Plays>('all'), [f, set] = useForm({ url: '', token: '' });
+  const [pin, setPin] = useState<{ id: number; url: string }>(), [servers, setServers] = useState<any[]>();
+  const connect = useAct((b: { urls: string[]; token: string }) => put('plex', { ...b, history }), (r) => { setServers(undefined); say(connected(r.name, history)); });
   // The window has to open inside the click, or the browser blocks it.
   const begin = async () => { const w = window.open('', '_blank'); try { const p = await post('plex/pin'); if (w) w.location.href = p.url; setPin(p); } catch (e) { w?.close(); sayError(e); } };
   useEffect(() => {
@@ -106,19 +132,23 @@ function Plex() {
     const t = setInterval(async () => { try { const r = await api(`plex/pin/${pin.id}`); if (r.ready) { setPin(undefined); setServers(r.servers); } else if (Date.now() > until) setPin(undefined); } catch (e) { setPin(undefined); sayError(e); } }, 2500);
     return () => clearInterval(t);
   }, [pin]);
-  return <Load q={q}>{(d) => d.connected ? <>
-    <div className="panel row between"><div className="grow" style={{ minWidth: 220 }}><h2>Plex is connected</h2><p className="soft">{d.url}</p><p className={`small ${d.sync?.status === 'failed' ? 'bad' : 'soft'}`} role="status">{busyJob(d.sync) ? d.sync.message ?? 'Reading the history' : d.sync?.status === 'failed' ? d.sync.error : d.sync ? `Read ${fmtAgo(d.sync.finishedAt)}, ${num(d.sync.result?.added ?? 0)} added` : 'Not read yet'}</p>{d.from && <p className="small soft">Only plays since {fmtDate(d.from)} are recorded.</p>}</div><div className="row">{d.from && <button className="btn" onClick={() => setEverything(true)}>Read older plays too</button>}<button className="btn quiet danger" onClick={() => setGone(true)}>Disconnect</button></div></div>
-    <div className="panel stack"><h2>Whose plays count for whom</h2><p className="soft">Plays by accounts without a user are ignored.</p><div className="rows">{d.accounts.map((a: any) => <div key={a.id}><span className="grow">{a.name}</span><select style={{ width: 200 }} aria-label={`User for ${a.name}`} value={a.userId ?? ''} onChange={(e) => map.mutate({ id: a.id, userId: Number(e.target.value) || null })}><option value="">Ignore</option>{users.data?.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}</select></div>)}</div></div>
+  return <Load q={q}>{(d) => d.connected ? <Connected server="plex" name="Plex" d={d} older="Plex's whole history is added to yours.">
     <div className="panel stack"><h2>Instant updates</h2><p className="soft">History is read every 15 minutes. With Plex Pass, add this address under Settings, Webhooks in Plex to record plays at once, and to copy ratings.</p><Copy label="Webhook address" value={d.webhookUrl} /></div>
-    {d.missed.total > 0 && <div className="panel stack"><div className="row between"><h2>Plays that were not recognised</h2><button className="btn" disabled={read.isPending || busyJob(d.sync)} onClick={() => read.mutate({})}>Try again</button></div>
-      <p className="soft">{num(d.missed.total)} {d.missed.total === 1 ? 'play is' : 'plays are'} missing from your history. Choose Find and mark it as watched yourself, or fix the match in Plex and try again. Dismiss home videos and anything you do not track.</p>
-      <div className="rows missed">{d.missed.items.map((m: any) => <div key={m.type + m.title}><div className="grow"><b>{m.title}</b><p className="small soft">{[m.type === 'movie' ? 'Movie' : m.plays === 1 && m.number !== null ? `S${String(m.season ?? 0).padStart(2, '0')}E${String(m.number).padStart(2, '0')}` : 'Show', m.plays > 1 && `${num(m.plays)} plays`, m.accounts, `last on ${fmtDate(new Date(m.lastAt * 1000).toISOString())}`].filter(Boolean).join(', ')}</p></div><Link className="btn quiet" aria-label={`Find ${m.title}`} to={`/discover?${new URLSearchParams({ q: m.title })}`}>Find</Link><button className="btn quiet" aria-label={`Dismiss ${m.title}`} disabled={dismiss.isPending} onClick={() => dismiss.mutate(m)}>Dismiss</button></div>)}</div></div>}
-    {everything && <Confirm title="Read older plays too?" text="Plex's whole history is added to yours. A viewing you also imported from Trakt or elsewhere is counted twice if the two dates are more than 6 hours apart. This cannot be undone in one step." action="Read everything" onYes={() => read.mutate({ everything: true })} onClose={() => setEverything(false)} />}
-    {gone && <Confirm title="Disconnect Plex?" text="New plays are no longer recorded. Your history stays." action="Disconnect" onYes={() => off.mutate()} onClose={() => setGone(false)} />}
-  </> : <>
-    <div className="panel stack"><h2>What to read</h2><Field label="Plays to record" hint={history === 'all' ? 'If you already imported your history from Trakt or elsewhere, a viewing with a different date there is counted twice.' : 'Best if your past viewings are already here. You can still read older plays later.'}><select value={history} onChange={(e) => setHistory(e.target.value as 'all' | 'new')}><option value="all">Everything Plex remembers</option><option value="new">Only what is watched from now on</option></select></Field></div>
+  </Connected> : <>
+    <WhatToRead name="Plex" value={history} onChange={setHistory} />
     <div className="panel stack"><h2>Connect with your Plex account</h2><p className="soft">Signs in on plex.tv and finds your server.</p>{servers ? (servers.length ? <div className="rows">{servers.map((s) => <div key={s.token + s.name}><span className="grow">{s.name}</span><button className="btn main" disabled={connect.isPending} onClick={() => connect.mutate({ urls: s.urls, token: s.token })}>{connect.isPending ? 'Connecting…' : 'Use this server'}</button></div>)}</div> : <p className="bad">That account does not own a Plex server.</p>) : <div><button className="btn main" disabled={!!pin} onClick={() => void begin()}>{pin ? 'Waiting for Plex…' : 'Sign in with Plex'}</button></div>}</div>
     <Form onSubmit={() => connect.mutate({ urls: [f.url], token: f.token })} busy={connect.isPending} label="Connect"><h2>Or enter the details</h2><p className="soft">This never contacts plex.tv.</p><Field label="Server address"><input type="url" required placeholder="http://192.168.1.10:32400" value={f.url} onChange={(e) => set({ url: e.target.value })} /></Field><Field label="Token"><input type="password" required autoComplete="off" value={f.token} onChange={(e) => set({ token: e.target.value })} /></Field></Form>
+  </>}</Load>;
+}
+function Jellyfin({ q }: { q: Server }) {
+  const [history, setHistory] = useState<Plays>('all'), [f, set] = useForm({ url: '', token: '' }), [web, setWeb] = useState<string>();
+  const connect = useAct(() => put('jellyfin', { ...f, history }), (r) => { set({ token: '' }); say(connected(r.name, history)); });
+  const links = useAct((webUrl: string) => put('jellyfin/links', { webUrl }), 'Saved');
+  return <Load q={q}>{(d) => d.connected ? <Connected server="jellyfin" name="Jellyfin" d={d} older="The last viewing of everything watched in Jellyfin is added to your history.">
+    <Form onSubmit={() => links.mutate((web ?? d.webUrl).trim())} busy={links.isPending} label="Save"><h2>Links to Jellyfin</h2><Field label="Address you open Jellyfin at" hint="Only needed when it differs from the address above, for example away from home."><input type="url" placeholder={d.url} value={web ?? d.webUrl} onChange={(e) => setWeb(e.target.value)} /></Field></Form>
+  </Connected> : <>
+    <WhatToRead name="Jellyfin" value={history} onChange={setHistory} />
+    <Form onSubmit={() => connect.mutate()} busy={connect.isPending} label="Connect"><h2>Connect Jellyfin</h2><p className="soft">Make a key in Jellyfin under Dashboard, API Keys. What you watch is then read every 5 minutes.</p><Field label="Server address"><input type="url" required placeholder="http://192.168.1.10:8096" value={f.url} onChange={(e) => set({ url: e.target.value })} /></Field><Field label="API key"><input type="password" required autoComplete="off" value={f.token} onChange={(e) => set({ token: e.target.value })} /></Field></Form>
   </>}</Load>;
 }
 
@@ -202,7 +232,7 @@ function RestoreDialog({ from, onClose }: { from: { name: string } | File; onClo
       : !c ? <p className="soft" role="status">{from instanceof File ? 'Uploading and checking the file…' : 'Checking the backup…'}</p>
       : <><p>This backup holds <b>{num(c.plays)} viewings</b> of {num(c.titles)} titles and {num(c.lists)} {c.lists === 1 ? 'list' : 'lists'}, for {c.users.map((u: any) => u.name).join(', ')}.{c.lastPlay && ` The latest viewing is from ${fmtDate(c.lastPlay)}.`}</p>
         <p className="soft">It replaces everything here: users, history, lists and settings. What is here now is backed up first. Everyone is signed out, and you sign in with a username and password from the backup. The rest of the catalogue then refills by itself, which takes a few minutes.</p>
-        {c.credentialsLost && <p className="bad">This backup was made with a different secret key. You will have to enter API keys and connect Plex, Sonarr and Radarr again.</p>}
+        {c.credentialsLost && <p className="bad">This backup was made with a different secret key. You will have to enter API keys and connect Plex, Jellyfin, Sonarr and Radarr again.</p>}
         <div className="row"><button className="btn danger" disabled={busy} onClick={() => void go()}>{busy ? 'Restoring…' : 'Replace everything'}</button><button className="btn" disabled={busy} onClick={close}>Cancel</button></div></>}
   </Dialog>;
 }

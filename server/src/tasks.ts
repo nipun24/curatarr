@@ -4,6 +4,7 @@ import { createBackup } from './backup.ts';
 import { refreshCharts } from './charts.ts';
 import { catalogReady, runRefresh } from './catalog/index.ts';
 import { applyJob, readJob, tidyImports, traktJob } from './importers/index.ts';
+import { syncJellyfin, syncJellyfinLibrary } from './jellyfin.ts';
 import { defineJob, enqueue } from './jobs.ts';
 import { refreshAll } from './lists.ts';
 import { refreshTracked } from './metadata.ts';
@@ -16,6 +17,8 @@ export function registerJobs() {
   defineJob('catalog.refresh', { label: 'Update the catalogue', everyMinutes: 24 * 60, handler: async (_p, c) => { const r = await runRefresh(c.progress); enqueue('lists.refresh'); return r; } });
   defineJob('plex.sync', { label: 'Read Plex history', everyMinutes: 15, enabled: () => !!getSettings('plex').token, handler: (_p, c) => syncPlex(c.progress) });
   defineJob('plex.library', { label: 'Read the Plex library', everyMinutes: 60, enabled: () => !!getSettings('plex').token && catalogReady(), handler: (_p, c) => syncPlexLibrary(c.progress) });
+  defineJob('jellyfin.sync', { label: 'Read what was watched in Jellyfin', everyMinutes: 5, enabled: () => !!getSettings('jellyfin').token, handler: (_p, c) => syncJellyfin(c.progress) });
+  defineJob('jellyfin.library', { label: 'Read the Jellyfin library', everyMinutes: 60, enabled: () => !!getSettings('jellyfin').token && catalogReady(), handler: (_p, c) => syncJellyfinLibrary(c.progress) });
   defineJob('lists.refresh', { label: 'Refresh lists', everyMinutes: 6 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await refreshAll(c.progress); if (instances().length) enqueue('arr.sync'); return r; } });
   defineJob('charts', { label: 'Refresh popular lists', everyMinutes: 12 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await refreshCharts(c); if (r.refreshed) enqueue('lists.refresh'); return r; } });
   defineJob('arr.sync', { label: 'Sync Sonarr and Radarr', everyMinutes: 60, enabled: () => instances().length > 0, handler: (_p, c) => syncArr(c.progress) });

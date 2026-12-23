@@ -7,7 +7,7 @@ export const DUPLICATE_HOURS = 6;
 
 interface PlayInput { userId: number; titleId: number; episodeId?: number | null; at: string; source: string; importId?: number }
 
-/** Plays reported automatically are skipped if the same item was logged within six hours, since Plex, Trakt and webhooks often report the same viewing. */
+/** Plays reported automatically are skipped if the same item was logged within six hours, since Plex, Jellyfin, Trakt and webhooks often report the same viewing. */
 export function addPlay(p: PlayInput): boolean {
   const ep = p.episodeId ?? null;
   const t = Date.parse(p.at);
@@ -16,8 +16,8 @@ export function addPlay(p: PlayInput): boolean {
   const win = p.source === 'manual' ? 0 : DUPLICATE_HOURS * 3600_000;
   if (get('SELECT 1 FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS ? AND watched_at BETWEEN ? AND ?',
     p.userId, p.titleId, ep, new Date(t - win).toISOString(), new Date(t + win).toISOString())) return false;
-  // Plex keeps reporting a viewing after it is deleted here. A viewing that began after the deletion is a new one.
-  if (p.source === 'plex' && get(`SELECT 1 FROM removed_plays r LEFT JOIN episodes e ON e.id = ? WHERE r.user_id = ? AND r.title_id = ? AND r.season IS e.season AND r.number IS e.number
+  // Plex and Jellyfin keep reporting a viewing after it is deleted here. A viewing that began after the deletion is a new one.
+  if ((p.source === 'plex' || p.source === 'jellyfin') && get(`SELECT 1 FROM removed_plays r LEFT JOIN episodes e ON e.id = ? WHERE r.user_id = ? AND r.title_id = ? AND r.season IS e.season AND r.number IS e.number
     AND r.watched_at BETWEEN ? AND ? AND r.removed_at >= ?`, ep, p.userId, p.titleId, new Date(t - win).toISOString(), new Date(t + win).toISOString(), at)) return false;
   run('INSERT INTO plays (user_id, title_id, episode_id, watched_at, source, created_at, import_id) VALUES (?, ?, ?, ?, ?, ?, ?)', p.userId, p.titleId, ep, at, p.source, now(), p.importId ?? null);
   // Watching something takes it off the watchlist, unless it was put back on after that viewing.
@@ -25,7 +25,7 @@ export function addPlay(p: PlayInput): boolean {
   return true;
 }
 
-/** Deletes viewings and remembers them, so that a Plex sync does not bring them back. */
+/** Deletes viewings and remembers them, so that reading Plex or Jellyfin does not bring them back. */
 export function removePlays(userId: number, where: 'id' | 'title_id' | 'episode_id', value: number): number {
   return tx(() => {
     const at = now();

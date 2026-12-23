@@ -8,7 +8,7 @@ import type { Title } from './titles.ts';
  * Where a title is on Rotten Tomatoes and Metacritic. Their scores come without an address, and one made up from the name would often be
  * another film's. Wikidata knows both by IMDb ID. It is only asked about IMDb IDs, never who wants to know.
  */
-export interface Pages { tomatoes: string | null; metacritic: string | null }
+interface Pages { tomatoes: string | null; metacritic: string | null }
 type Known = Pick<Title, 'id' | 'kind' | 'imdb_id'>;
 const DAY = 86400_000;
 export const BATCH = 200;

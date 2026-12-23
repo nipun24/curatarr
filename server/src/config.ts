@@ -21,7 +21,7 @@ const trustProxy = (): boolean | string => {
 };
 
 export const config = {
-  version: '1.5.0',
+  version: '1.6.0',
   port: int(env.PORT, 8484),
   host: env.HOST || '0.0.0.0',
   dataDir: path.resolve(env.DATA_DIR || './data'),

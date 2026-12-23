@@ -6,6 +6,7 @@ import { decrypt, randomToken } from '../crypto.ts';
 import { all, get, now, run } from '../db.ts';
 import { enqueue, type JobContext } from '../jobs.ts';
 import { errText } from '../log.ts';
+import { rereadJellyfin } from '../jellyfin.ts';
 import { rereadPlex } from '../plex.ts';
 import { publicTitle, type Title } from '../titles.ts';
 import { applyImport, previewImport, sealImport, undoImport, type Choices, type ImportOptions, type TitleGroup } from './apply.ts';
@@ -137,8 +138,9 @@ export function undo(id: number, userId: number) {
   const r = undoImport(id, userId);
   run("UPDATE imports SET status = 'undone', file = NULL WHERE id = ?", id);
   drop(i.file);
-  // Plex plays that matched an imported one were skipped at the time, so its history has to be read again.
+  // Plays from a media server that matched an imported one were skipped at the time, so its history has to be read again.
   rereadPlex();
+  rereadJellyfin('all');
   return r;
 }
 export function discard(id: number, userId: number) {

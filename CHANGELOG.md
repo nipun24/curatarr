@@ -1,7 +1,8 @@
 # Changes
 
-## Unreleased
+## 1.6.0
 
+- Jellyfin can be connected like Plex, under Settings, Plex and Jellyfin. What each person watches is recorded within minutes, without a plugin, and titles on the server get an “Open in Jellyfin” button.
 - A saved list can be searched by title.
 - On a title's page, each rating is the link to the title there, with the number of votes below it. The separate row of links is gone. Pages on Rotten Tomatoes and Metacritic are found through Wikidata, ahead of time, and a title without one opens a search.
 - Title pages are laid out anew. Your buttons, rating and viewings have a column of their own, the cast and episodes start under the poster, and a phone shows tracking first with one row of buttons below it.

@@ -41,6 +41,7 @@ function Detail({ t }: { t: any }) {
     ...(movie && !s.plays ? [{ icon: <CalendarDays />, label: 'Another date', run: () => setDialog('when') }] : []),
     ...(movie ? [] : [{ icon: <Ban />, label: s.dropped ? 'Dropped' : 'Drop', on: s.dropped, run: () => state.mutate({ dropped: !s.dropped }) }]),
     ...(t.plex ? [{ icon: <Play />, label: 'Open in Plex', href: t.plex }] : []),
+    ...(t.jellyfin ? [{ icon: <Play />, label: 'Open in Jellyfin', href: t.jellyfin }] : []),
     ...(x?.trailer ? [{ icon: <Clapperboard />, label: 'Trailer', href: trailer(x.trailer), phone: true }] : []),
     ...targets.map((i: any) => ({ icon: <Send />, label: `Send to ${i.name}`, busy: send.isPending, run: () => send.mutate(i) })),
   ];

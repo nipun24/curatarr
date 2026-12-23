@@ -15,7 +15,9 @@ import { pollDevice, startDevice } from '../importers/trakt.ts';
 import { enqueue, isScheduled, publicJob, schedules, type Job } from '../jobs.ts';
 import { errText } from '../log.ts';
 import { discover } from '../oidc.ts';
-import { checkPin, dismissMissed, missedPlays, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
+import { rereadJellyfin, syncJellyfinAccounts, testJellyfin } from '../jellyfin.ts';
+import { dismissMissed, missedPlays, type MediaServer } from '../missed.ts';
+import { checkPin, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
 import { applyRestore, cancelRestore, checkBackup } from '../restore.ts';
 import { getSettings, saveSettings } from '../settings.ts';
 import { testTmdb, testTvdb } from '../sources.ts';
@@ -185,7 +187,7 @@ export default async function (app: FastifyInstance) {
   app.get('/plex', admin, async (req) => {
     const s = getSettings('plex');
     const last = get<Job>("SELECT * FROM jobs WHERE type = 'plex.sync' ORDER BY id DESC LIMIT 1");
-    return { url: s.url, from: s.from ? new Date(s.from * 1000).toISOString() : null, sync: publicJob(last), missed: missedPlays(), connected: !!(s.url && s.token), webhookUrl: s.webhookToken && `${config.publicUrl ?? `${req.protocol}://${req.host}`}/api/v1/webhooks/plex/${s.webhookToken}`, accounts: all('SELECT account_id id, name, user_id userId FROM plex_accounts ORDER BY account_id') };
+    return { url: s.url, from: s.from ? new Date(s.from * 1000).toISOString() : null, sync: publicJob(last), missed: missedPlays('plex'), connected: !!(s.url && s.token), webhookUrl: s.webhookToken && `${config.publicUrl ?? `${req.protocol}://${req.host}`}/api/v1/webhooks/plex/${s.webhookToken}`, accounts: all('SELECT account_id id, name, user_id userId FROM plex_accounts ORDER BY account_id') };
   });
   app.post('/plex/pin', admin, async () => startPin());
   app.get('/plex/pin/:id', admin, async (req) => checkPin(idOf(req.params)));
@@ -204,26 +206,52 @@ export default async function (app: FastifyInstance) {
     return { name: ok.value.info.name };
   });
   app.delete('/plex', admin, async () => { saveSettings('plex', { url: '', token: '', machineId: '', webhookToken: '', from: 0 }); run('DELETE FROM plex_accounts'); run('DELETE FROM plex_missed'); run('DELETE FROM plex_library'); rereadPlex(); return { ok: true }; });
-  app.put('/plex/accounts', admin, async (req) => {
-    const b = parse(z.object({ accounts: z.array(z.object({ id: z.number().int(), userId: z.number().int().nullable() })).max(500) }), req.body);
-    for (const a of b.accounts) {
-      if (a.userId && !get('SELECT 1 FROM users WHERE id = ?', a.userId)) throw new AppError(400, 'That user does not exist');
-      run('UPDATE plex_accounts SET user_id = ? WHERE account_id = ?', a.userId, a.id);
-    }
-    // Read it again, so people mapped just now get their past plays too.
-    rereadPlex();
-    return { ok: true };
+
+  // ---- Jellyfin ----
+  app.get('/jellyfin', admin, async () => {
+    const s = getSettings('jellyfin');
+    const last = get<Job>("SELECT * FROM jobs WHERE type = 'jellyfin.sync' ORDER BY id DESC LIMIT 1");
+    return { url: s.url, webUrl: s.webUrl, from: s.from ? new Date(s.from * 1000).toISOString() : null, sync: publicJob(last), missed: missedPlays('jellyfin'), connected: !!(s.url && s.token), accounts: all('SELECT account_id id, name, user_id userId FROM jellyfin_accounts ORDER BY name COLLATE NOCASE') };
   });
-  app.put('/plex/missed', admin, async (req) => {
-    const b = parse(z.object({ type: z.enum(['movie', 'episode']), title: z.string().max(1000), dismissed: z.boolean() }), req.body);
-    dismissMissed(b.type, b.title, b.dismissed);
-    return { ok: true };
+  app.put('/jellyfin', admin, async (req) => {
+    const b = parse(z.object({ url: Url, token: z.string().trim().min(1).max(500), history: z.enum(['all', 'new']).default('all') }), req.body);
+    let info;
+    try { info = await testJellyfin(b); } catch (e) { throw new AppError(400, errText(e)); }
+    const prev = getSettings('jellyfin');
+    saveSettings('jellyfin', { url: b.url, token: b.token, serverId: info.serverId, from: b.history === 'new' ? Math.floor(Date.now() / 1000) : 0 });
+    const other = !!prev.serverId && prev.serverId !== info.serverId;
+    if (other) run('DELETE FROM jellyfin_accounts');
+    await syncJellyfinAccounts(req.user!);
+    rereadJellyfin(other ? 'all' : []);
+    run('DELETE FROM jellyfin_library');
+    enqueue('jellyfin.library');
+    return { name: info.name };
   });
-  app.post('/plex/read', admin, async (req) => {
-    const b = parse(z.object({ everything: z.boolean().default(false) }), req.body ?? {});
-    if (!getSettings('plex').token) throw new AppError(400, 'Connect Plex first');
-    if (b.everything) saveSettings('plex', { from: 0 });
-    rereadPlex();
-    return { ok: true };
-  });
+  app.put('/jellyfin/links', admin, async (req) => { saveSettings('jellyfin', { webUrl: parse(z.object({ webUrl: Url.or(z.literal('')) }), req.body).webUrl }); return { ok: true }; });
+  app.delete('/jellyfin', admin, async () => { saveSettings('jellyfin', { url: '', webUrl: '', token: '', serverId: '', from: 0 }); for (const t of ['accounts', 'missed', 'library']) run(`DELETE FROM jellyfin_${t}`); rereadJellyfin('all'); return { ok: true }; });
+
+  // ---- Both ----
+  for (const [server, name, id, again] of [['plex', 'Plex', z.number().int(), () => rereadPlex()], ['jellyfin', 'Jellyfin', z.string().max(100), rereadJellyfin]] as [MediaServer, string, z.ZodType<number | string>, (forget: string[]) => void][]) {
+    app.put(`/${server}/accounts`, admin, async (req) => {
+      const b = parse(z.object({ accounts: z.array(z.object({ id, userId: z.number().int().nullable() })).max(500) }), req.body);
+      for (const a of b.accounts) {
+        if (a.userId && !get('SELECT 1 FROM users WHERE id = ?', a.userId)) throw new AppError(400, 'That user does not exist');
+        run(`UPDATE ${server}_accounts SET user_id = ? WHERE account_id = ?`, a.userId, a.id);
+      }
+      again(b.accounts.map((a) => String(a.id))); // so people matched just now get their past plays too
+      return { ok: true };
+    });
+    app.put(`/${server}/missed`, admin, async (req) => {
+      const b = parse(z.object({ type: z.enum(['movie', 'episode']), title: z.string().max(1000), dismissed: z.boolean() }), req.body);
+      dismissMissed(server, b.type, b.title, b.dismissed);
+      return { ok: true };
+    });
+    app.post(`/${server}/read`, admin, async (req) => {
+      const b = parse(z.object({ everything: z.boolean().default(false) }), req.body ?? {});
+      if (!getSettings(server).token) throw new AppError(400, `Connect ${name} first`);
+      if (b.everything) saveSettings(server, { from: 0 });
+      again([]);
+      return { ok: true };
+    });
+  }
 }

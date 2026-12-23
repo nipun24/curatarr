@@ -20,6 +20,8 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 | Rules, linked lists and feeds | `lists.ts` |
 | Sonarr and Radarr | `arr.ts` |
 | Plex | `plex.ts` |
+| Jellyfin | `jellyfin.ts` |
+| Plays neither could match | `missed.ts` |
 | Import formats | `importers/parse.ts` |
 | Import preview, writing and undo | `importers/apply.ts` |
 | Import steps and stored previews | `importers/index.ts` |
@@ -53,7 +55,9 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 
 **Imports.** The preview only reads, and follows the same rules as the import itself; the tests compare the two. An import tags the plays it adds and records the state of each title before and after, which is what undo uses. Undo only touches values that still are what the import made them.
 
-**Deleted plays.** Plex reports its whole history again and again, so deletions are kept in `removed_plays`. A play that began after the deletion is treated as new.
+**Deleted plays.** Plex and Jellyfin report their whole history again and again, so deletions are kept in `removed_plays`. A play that began after the deletion is treated as new.
+
+**Reading Jellyfin.** It stores one date for each person and item, so `jellyfin_seen` keeps the date last read, and only a different one is a new viewing. Reads go newest first and stop a day before the last read; once a day they go to the end, for items marked as watched with an older date.
 
 **Reading Plex.** Each sync continues a day before the last play it saw. `rereadPlex` starts again from the chosen starting point, and makes a running sync start over, so a change made meanwhile is not skipped. Plays without a match go to `plex_missed`. The library is read separately into `plex_library`, by ID only, for links into Plex.
 

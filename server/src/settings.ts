@@ -9,6 +9,8 @@ export interface Settings {
   };
   /** `from`: plays before this time, in Unix seconds, are never read. */
   plex: { url: string; token: string; webhookToken: string; machineId: string; from: number };
+  /** `webUrl`: where people open Jellyfin, if that is not the address this server uses. */
+  jellyfin: { url: string; webUrl: string; token: string; serverId: string; from: number };
   tmdb: { apiKey: string };
   tvdb: { apiKey: string; pin: string };
   trakt: { clientId: string; clientSecret: string };
@@ -18,6 +20,7 @@ export interface Settings {
 const defaults: Settings = {
   oidc: { issuer: '', clientId: '', clientSecret: '', name: 'Single sign-on', scopes: 'openid profile email', autoCreate: true, adminGroup: '', allowedGroup: '', disableLocalLogin: false },
   plex: { url: '', token: '', webhookToken: '', machineId: '', from: 0 },
+  jellyfin: { url: '', webUrl: '', token: '', serverId: '', from: 0 },
   tmdb: { apiKey: '' },
   tvdb: { apiKey: '', pin: '' },
   trakt: { clientId: '', clientSecret: '' },

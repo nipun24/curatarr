@@ -40,7 +40,7 @@ export function Home({ user }: { user: User }) {
       return <>
         {!d.catalogReady && <CatalogNotice user={user} />}
         {d.next.length > 0 && <section><Head level={2} title="Up next">{d.waiting > d.next.length && <Link className="btn quiet" to="/library/shows">All {num(d.waiting)} shows</Link>}</Head><div className="next three">{d.next.map((x) => <Next key={x.title.id} x={x} />)}</div></section>}
-        {!d.started && <section><Empty title="Bring your history with you" text="Import what you have tracked on IMDb, Trakt, TV Time, Letterboxd or Simkl, connect Plex, or search above to start by hand."><Link className="btn main" to="/import">Import history</Link>{user.role === 'admin' && <Link className="btn" to="/settings/plex">Connect Plex</Link>}</Empty></section>}
+        {!d.started && <section><Empty title="Bring your history with you" text="Import what you have tracked on IMDb, Trakt, TV Time, Letterboxd or Simkl, connect Plex or Jellyfin, or search above to start by hand."><Link className="btn main" to="/import">Import history</Link>{user.role === 'admin' && <Link className="btn" to="/settings/media">Connect Plex or Jellyfin</Link>}</Empty></section>}
         {d.picks.length > 0 && <section><Head level={2} title={mine ? 'Suggested for you' : 'Seen any of these?'} /><div className="grid picks">{d.picks.map((t) => <Card key={t.id} t={t} offer={t} />)}</div></section>}
       </>;
     }}</Load>

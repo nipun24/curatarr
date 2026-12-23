@@ -10,6 +10,7 @@ import { checkReferences, countMatches, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
 import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
+import { jellyfinLink } from '../jellyfin.ts';
 import { pagesOf } from '../pages.ts';
 import { plexLink } from '../plex.ts';
 import { searchBest } from '../search.ts';
@@ -203,7 +204,7 @@ export default async function (app: FastifyInstance) {
       episodes: episodes.map((e) => ({ ...track.publicEpisode(e), watchedAt: e.last })),
       plays: all('SELECT id, watched_at watchedAt, source FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS NULL ORDER BY watched_at DESC', uid, t.id),
       library: all('SELECT i.id, i.name, l.has_file hasFile, l.monitored FROM arr_library l JOIN arr_instances i ON i.id = l.instance_id WHERE l.title_id = ?', t.id),
-      plex: plexLink(t.id, req.user!),
+      plex: plexLink(t.id, req.user!), jellyfin: jellyfinLink(t.id, req.user!),
       lists: all('SELECT l.id, l.name FROM list_items li JOIN lists l ON l.id = li.list_id WHERE li.title_id = ? AND (l.user_id = ? OR l.shared = 1) ORDER BY l.name', t.id, uid),
     };
   });

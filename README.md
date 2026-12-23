@@ -4,14 +4,14 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
 
 ![Home, with a search to track anything and the next episode of each show](docs/screenshots/home.jpg)
 
-- **Track** a movie or the next episode from any page with one tap, or let Plex or an API do it. Install it on your phone like an app.
+- **Track** a movie or the next episode from any page with one tap, or let Plex, Jellyfin or an API do it. Install it on your phone like an app.
 - **Suggestions** on Home, made on your server from what you watch, each with its reason. No ratings needed.
 - **Build lists** from rules: genre, year, rating, votes, language, country, runtime, popular lists, streaming services by country, keyword, actor, director, studio, franchise, age rating, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
 - **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
 - **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
 - **Look back** with a day-by-day viewing history, and your top genres and shows.
 - **Sign in** with a password or any OpenID Connect provider. Several users, each with their own history.
-- **See it all on one page**: ratings that link to their sites, cast, trailer, episodes and similar titles, with a button that opens the title in Plex.
+- **See it all on one page**: ratings that link to their sites, cast, trailer, episodes and similar titles, with a button that opens the title in Plex or Jellyfin.
 - **Keep it safe** with daily backups that you can restore from Settings.
 
 <p>
@@ -19,9 +19,9 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
   <img src="docs/screenshots/phone.jpg" width="28%" alt="A show's page on a phone, with one wide button for the next episode">
 </p>
 
-| Lists from rules | Statistics |
-| --- | --- |
-| ![Editing a list, with the titles that fit beside its rules](docs/screenshots/list.jpg) | ![A year of viewings by day, and the top genres and shows](docs/screenshots/statistics.jpg) |
+![Editing a list, with the titles that fit beside its rules](docs/screenshots/list.jpg)
+
+![A year of viewings by day, and the top genres and shows](docs/screenshots/statistics.jpg)
 
 The pictures show sample data, with posters and photos from TMDB. Those need a free TMDB key; without one, titles get plain covers.
 
@@ -87,11 +87,11 @@ docker compose pull && docker compose up -d
 
 The database is upgraded on start. Going back to an older version needs a backup from before the upgrade.
 
-| Tag | What you get |
-| --- | --- |
-| `latest` | The newest build of the main branch |
-| `1.5.0`, `1.5` | A fixed release |
-| `sha-…` | One exact build, to go back to |
+| Tag            | What you get                        |
+| -------------- | ----------------------------------- |
+| `latest`       | The newest build of the main branch |
+| `1.6.0`, `1.6` | A fixed release |
+| `sha-…`        | One exact build, to go back to      |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
@@ -105,19 +105,19 @@ git clone https://github.com/nipun24/curatarr.git && cd curatarr && docker compo
 
 The catalogue, search, lists and history all live in your own database. These sources fill it:
 
-| Source | Used for | Account | If it disappears |
-| --- | --- | --- | --- |
-| IMDb datasets | Titles, ratings, votes | None | The last copy stays in use. New titles stop arriving. |
-| TMDB | IDs, posters, summaries, cast, languages, countries, the keywords, people, studios, franchises and age ratings used in filters, what is popular when you search, and which titles go with your favourites | Free key | What was fetched stays in use. |
-| TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on a streaming service in a country | The same key | The last results stay in use. |
-| [MDBList](https://mdblist.com) | Copies of the IMDb and JustWatch charts, which do not let programs read them, and two lists by its members | None | The last results stay in use. |
-| [StevenLu](https://movies.stevenlu.com) | Lists of popular movies | None | The last results stay in use. |
-| [Wikidata](https://www.wikidata.org) | Links from a score to the title's page on Rotten Tomatoes and Metacritic | None | Links found before stay. Others open a search. |
-| Trakt | Its charts | Optional app | The last results stay in use. |
-| TVDB | Episodes | Key | What was fetched stays in use, then the next source. |
-| Sonarr, Radarr | The same details, when TMDB or TVDB has no answer | Yours | The next source is used. |
-| TVmaze | Episodes and show posters, as a backup | None | Season and episode numbers come from IMDb. |
-| Trakt | Copying an account without a file | Optional app | Upload the export file. |
+| Source                                                      | Used for                                                                                                                                                                                                  | Account      | If it disappears                                      |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------- |
+| IMDb datasets                                               | Titles, ratings, votes                                                                                                                                                                                    | None         | The last copy stays in use. New titles stop arriving. |
+| TMDB                                                        | IDs, posters, summaries, cast, languages, countries, the keywords, people, studios, franchises and age ratings used in filters, what is popular when you search, and which titles go with your favourites | Free key     | What was fetched stays in use.                        |
+| TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on a streaming service in a country                                                                                                                                                       | The same key | The last results stay in use.                         |
+| [MDBList](https://mdblist.com)                              | Copies of the IMDb and JustWatch charts, which do not let programs read them, and two lists by its members                                                                                                | None         | The last results stay in use.                         |
+| [StevenLu](https://movies.stevenlu.com)                     | Lists of popular movies                                                                                                                                                                                   | None         | The last results stay in use.                         |
+| [Wikidata](https://www.wikidata.org)                        | Links from a score to the title's page on Rotten Tomatoes and Metacritic                                                                                                                                  | None         | Links found before stay. Others open a search.        |
+| Trakt                                                       | Its charts                                                                                                                                                                                                | Optional app | The last results stay in use.                         |
+| TVDB                                                        | Episodes                                                                                                                                                                                                  | Key          | What was fetched stays in use, then the next source.  |
+| Sonarr, Radarr                                              | The same details, when TMDB or TVDB has no answer                                                                                                                                                         | Yours        | The next source is used.                              |
+| TVmaze                                                      | Episodes and show posters, as a backup                                                                                                                                                                    | None         | Season and episode numbers come from IMDb.            |
+| Trakt                                                       | Copying an account without a file                                                                                                                                                                         | Optional app | Upload the export file.                               |
 
 **Add your keys** under Settings, Services. Once a TMDB key is saved, Curatarr works through the catalogue in the background: titles you use first, then the rest by popularity. The full catalogue takes about eight hours, and everything works in the meantime. It carries on after a restart.
 
@@ -141,7 +141,7 @@ They are read in the background twice a day. When one stops working, its last ti
 
 ## Connect Sonarr and Radarr
 
-**Feed address.** Open a list, choose **Use in Radarr** or **Use in Sonarr**, and copy the address. In Radarr add a *StevenLu Custom* or *Custom Lists* import list; in Sonarr, a *Custom List*.
+**Feed address.** Open a list, choose **Use in Radarr** or **Use in Sonarr**, and copy the address. In Radarr add a _StevenLu Custom_ or _Custom Lists_ import list; in Sonarr, a _Custom List_.
 
 **Direct.** Add the app under Settings, then switch it on for a list. Curatarr checks every hour, adds at most the number you set, and skips titles on the app's exclusion list. Each title is added once, so anything you delete stays deleted.
 
@@ -151,9 +151,17 @@ Connect under Settings, with a Plex sign-in or a server address and token. Choos
 
 Movies and shows on your server get an **Open in Plex** button, for administrators and anyone matched to a Plex account. The library is read every hour.
 
+## Jellyfin
+
+Make a key in Jellyfin under Dashboard, API Keys, and enter it with the server's address under Settings, Plex and Jellyfin. What people watch is read every 5 minutes; no plugin is needed. Then choose which Jellyfin account belongs to whom.
+
+Jellyfin remembers only the last time each item was watched, not every time, so older repeat viewings cannot be read. Each time you watch something again from then on, it is added. Items marked as watched without a date are left out.
+
+Movies and shows on the server get an **Open in Jellyfin** button. If you open Jellyfin at another address than Curatarr does, such as `https://jellyfin.example.com`, enter it under Links to Jellyfin.
+
 ## Ratings
 
-IMDb ratings are always there, and TMDB's with a TMDB key. Rotten Tomatoes has no free service of its own, so its scores come from Radarr (movies) and from Plex (movies and shows on your server). Radarr also gives Metacritic scores.
+IMDb ratings are always there, and TMDB's with a TMDB key. Rotten Tomatoes has no free service of its own, so its scores come from Radarr (movies) and from Plex or Jellyfin (movies and shows on your server). Radarr also gives Metacritic scores.
 
 ## Single sign-on
 
@@ -161,18 +169,18 @@ Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` w
 
 ## Settings
 
-| Variable | Default | |
-| --- | --- | --- |
-| `PUID`, `PGID` | `1000` | Owner of the files in `/config` |
-| `PUBLIC_URL` | | The address you open, such as `https://curatarr.example.com`. Set it behind a proxy. |
-| `TRUST_PROXY` | `false` | `true`, or the proxy's address. Needed for correct sign-in rate limits behind a proxy. |
-| `SECRET_KEY` | generated | Encrypts stored credentials. Without it, a key is kept in `/config/secret.key`. |
-| `CATALOG_MIN_VOTES` | `10` | Titles with fewer IMDb votes are left out, unless new or tracked |
-| `ALLOW_PRIVATE_LIST_URLS` | `false` | Lets linked lists use addresses on your own network |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | | Single sign-on |
-| `OIDC_NAME`, `OIDC_SCOPES`, `OIDC_AUTO_CREATE`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP`, `DISABLE_LOCAL_LOGIN` | | Single sign-on options |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL`, `TRAKT_URL`, `MDBLIST_URL`, `STEVENLU_URL`, `WIKIDATA_URL` | | Point at a mirror |
+| Variable                                                                                                             | Default   |                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `PUID`, `PGID`                                                                                                       | `1000`    | Owner of the files in `/config`                                                        |
+| `PUBLIC_URL`                                                                                                         |           | The address you open, such as `https://curatarr.example.com`. Set it behind a proxy.   |
+| `TRUST_PROXY`                                                                                                        | `false`   | `true`, or the proxy's address. Needed for correct sign-in rate limits behind a proxy. |
+| `SECRET_KEY`                                                                                                         | generated | Encrypts stored credentials. Without it, a key is kept in `/config/secret.key`.        |
+| `CATALOG_MIN_VOTES`                                                                                                  | `10`      | Titles with fewer IMDb votes are left out, unless new or tracked                       |
+| `ALLOW_PRIVATE_LIST_URLS`                                                                                            | `false`   | Lets linked lists use addresses on your own network                                    |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                                                                |           | Single sign-on                                                                         |
+| `OIDC_NAME`, `OIDC_SCOPES`, `OIDC_AUTO_CREATE`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP`, `DISABLE_LOCAL_LOGIN`      |           | Single sign-on options                                                                 |
+| `LOG_LEVEL`                                                                                                          | `info`    | `debug`, `info`, `warn`, `error`                                                       |
+| `IMDB_DATASET_URL`, `TMDB_URL`, `TVDB_URL`, `TVMAZE_URL`, `TRAKT_URL`, `MDBLIST_URL`, `STEVENLU_URL`, `WIKIDATA_URL` |           | Point at a mirror                                                                      |
 
 `SECRET_KEY` and `OIDC_CLIENT_SECRET` also accept a `_FILE` form for Docker secrets.
 
@@ -224,7 +232,7 @@ npm run dev
 npm run dev:web
 ```
 
-`npm test` runs the suite against local stand-ins for Plex, Sonarr, Radarr and a sign-on provider. [docs/architecture.md](docs/architecture.md) explains how the parts fit together.
+`npm test` runs the suite against local stand-ins for Plex, Jellyfin, Sonarr, Radarr and a sign-on provider. [docs/architecture.md](docs/architecture.md) explains how the parts fit together.
 
 ## License
 

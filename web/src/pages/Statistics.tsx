@@ -87,7 +87,7 @@ export function Statistics() {
   return <Load q={q}>{(s) => {
     const t = s.totals, tags = s.genres.reduce((n, g) => n + g.plays, 0);
     return <><Head title="Statistics">{s.years.length > 0 && <select aria-label="Period" style={{ width: 'auto' }} value={year ?? ''} onChange={(e) => setYear(Number(e.target.value) || undefined)}><option value="">All years</option>{s.years.map((y) => <option key={y} value={y}>{y}</option>)}</select>}</Head>
-      {!s.years.length ? <Empty title="No viewings yet" text="Charts appear here once you mark something watched, import your history or connect Plex."><Link className="btn main" to="/import">Import history</Link></Empty> : <div className={`stack ${q.isPlaceholderData ? 'skeleton' : ''}`} style={{ gap: 18, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+      {!s.years.length ? <Empty title="No viewings yet" text="Charts appear here once you mark something watched, import your history, or connect Plex or Jellyfin."><Link className="btn main" to="/import">Import history</Link></Empty> : <div className={`stack ${q.isPlaceholderData ? 'skeleton' : ''}`} style={{ gap: 18, gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <dl className="figures"><div><dt>Time watched</dt><dd>{hours(t.minutes)}</dd></div><div><dt>Episodes</dt><dd>{num(t.episodes)}</dd></div><div><dt>Movies</dt><dd>{num(t.movies)}</dd></div><div><dt>Shows</dt><dd>{num(t.shows)}</dd></div><div><dt>Days with a viewing</dt><dd>{num(t.activeDays)}</dd></div></dl>
         {t.unknownRuntime > 0 && <p className="small soft">{num(t.unknownRuntime)} viewings have no known runtime, so they are missing from the time watched.</p>}
         <History s={s} />
