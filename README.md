@@ -11,14 +11,19 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
 - **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
 - **Look back** with a day-by-day viewing history, and your top genres and shows.
 - **Sign in** with a password or any OpenID Connect provider. Several users, each with their own history.
-- **See it all on one page**: ratings, cast, trailer and episodes, with a button that opens the title in Plex.
+- **See it all on one page**: ratings that link to their sites, cast, trailer, episodes and similar titles, with a button that opens the title in Plex.
 - **Keep it safe** with daily backups that you can restore from Settings.
+
+<p>
+  <img src="docs/screenshots/title.jpg" width="69%" alt="A movie's page: ratings, summary, cast and similar titles, with your buttons, rating and viewings beside them">
+  <img src="docs/screenshots/phone.jpg" width="28%" alt="A show's page on a phone, with one wide button for the next episode">
+</p>
 
 | Lists from rules | Statistics |
 | --- | --- |
 | ![Editing a list, with the titles that fit beside its rules](docs/screenshots/list.jpg) | ![A year of viewings by day, and the top genres and shows](docs/screenshots/statistics.jpg) |
 
-The pictures show sample data. With a TMDB key, real posters take the place of the plain ones.
+The pictures show sample data, with posters and photos from TMDB. Those need a free TMDB key; without one, titles get plain covers.
 
 ## Deploy
 
