@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Check, Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, code, del, patch, post, put, refresh, type Episode, type Title } from './api.ts';
 import { Dialog, Poster, sayError, Stars, useDebounced } from './ui.tsx';
@@ -14,8 +14,6 @@ export function Tracker({ suggest, focus, placeholder = 'Search a movie or show 
   const [q, setQ] = useState('');
   const term = useDebounced(q.trim(), 180), on = term.length > 1;
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
-  // Waits for the dialog, which moves the focus itself when it opens.
-  useEffect(() => { if (focus) { const t = setTimeout(() => input.current?.focus(), 30); return () => clearTimeout(t); } }, []);
   // Kept out of the refresh after each change, so that rows stay where they are while somebody is tapping them.
   const found = useQuery({ queryKey: ['track', on ? term : ''], queryFn: () => api<Row[]>(`track?${new URLSearchParams({ q: on ? term : '' })}`), enabled: on || !!suggest, placeholderData: keepPreviousData, staleTime: 0, gcTime: 0 });
   const rows = on || suggest ? found.data : undefined;
@@ -27,7 +25,7 @@ export function Tracker({ suggest, focus, placeholder = 'Search a movie or show 
     all[Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowUp' ? -1 : 1)))]!.focus();
   };
   return <div className="tracker" ref={box} onKeyDown={move}>
-    <label className="find"><Search size={20} aria-hidden /><input ref={input} type="search" aria-label="What did you watch?" placeholder={placeholder} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+    <label className="find"><Search size={20} aria-hidden /><input ref={input} data-focus={focus} type="search" aria-label="What did you watch?" placeholder={placeholder} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
     {found.error && (on || suggest) && <p className="bad small" role="alert">{found.error.message}</p>}
     {rows && (rows.length ? <div className="track-rows" aria-live="polite">{!on && <p className="small soft">Most likely next</p>}{rows.map((t) => <TrackRow key={t.id} t={t} />)}</div> : on && !found.isFetching && <p className="soft">Nothing found. Try fewer letters, or paste an IMDb link.</p>)}
   </div>;

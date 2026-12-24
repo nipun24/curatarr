@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bookmark, Check, CircleHelp, HardDrive, MoreHorizontal, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode, type CSSProperties, useLayoutEffect } from 'react';
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigationType } from 'react-router';
 import { api, code, compact, del, num, post, put, refresh, type List, type Title } from './api.ts';
 
@@ -52,8 +52,11 @@ export const Seg = <T extends string>({ value, options, onChange, label }: { val
 );
 export function Dialog({ title, onClose, children, wide, className }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
-  return <dialog ref={ref} className={wide ? 'wide' : className} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+  // Before the screen is drawn, so that it is still part of the tap that opened it. Phones show no keyboard for a focus that comes later.
+  useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.querySelector<HTMLElement>('[data-focus]')?.focus(); }, []);
+  // In a search box with text, browsers use Escape to empty the box and leave the dialog open.
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); ref.current!.close(); } };
+  return <dialog ref={ref} className={wide ? 'wide' : className} aria-label={title} onClose={onClose} onKeyDown={key} onClick={(e) => e.target === ref.current && ref.current.close()}>
     <div className="stack"><div className="row between"><h2>{title}</h2><button className="btn quiet icon" aria-label="Close" onClick={() => ref.current!.close()}><X size={18} /></button></div>{children}</div>
   </dialog>;
 }

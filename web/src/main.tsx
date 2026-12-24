@@ -4,6 +4,7 @@ import './style.css';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, PanelLeftClose, PanelLeftOpen, Settings as Cog } from 'lucide-react';
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { api, client, post, type User } from './api.ts';
@@ -81,7 +82,7 @@ function App() {
     <nav className="nav" aria-label="Main">
       <div className="top"><Link className="brand" to="/" aria-label="Curatarr, home"><img src="/icon.svg" alt="" /><span>Curatarr</span></Link>
         <button className="btn quiet icon fold-nav" aria-expanded={!slim} aria-label={slim ? 'Expand the sidebar' : 'Collapse the sidebar'} {...tip('Expand')} onClick={fold}>{slim ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></div>
-      <button className="item track" title={slim ? undefined : 'Track something you watched (press /)'} {...tip('Track')} onClick={() => setTracking(true)}><Check size={19} strokeWidth={2.6} /><span>Track</span><kbd>/</kbd></button>
+      <button className="item track" title={slim ? undefined : 'Track something you watched (press /)'} {...tip('Track')} onClick={() => flushSync(() => setTracking(true))}><Check size={19} strokeWidth={2.6} /><span>Track</span><kbd>/</kbd></button>
       {NAV.map(([to, Icon, label]) => <NavLink key={to} to={to} end={to === '/'} className="item" {...tip(label)}><Icon size={19} /><span>{label}</span></NavLink>)}
       <NavLink to="/calendar" className="item wide" {...tip('Calendar')}><CalendarDays size={19} /><span>Calendar</span></NavLink>
       <NavLink to="/statistics" className="item wide" {...tip('Statistics')}><ChartColumn size={19} /><span>Statistics</span></NavLink>
