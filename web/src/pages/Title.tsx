@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, MoreHorizontal, Play, RefreshCw, Send, Tv } from 'lucide-react';
+import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, MoreHorizontal, Play, RefreshCw, Send } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type Title } from '../api.ts';
@@ -35,7 +35,6 @@ function Detail({ t }: { t: any }) {
   const rated = x?.certificates && ageRating(x.certificates);
   const movie = t.kind === 'movie';
   const tiles: Tile[] = [
-    ...(movie ? [] : [{ icon: <Tv />, label: s.followed ? 'Following' : 'Follow', on: s.followed, run: () => state.mutate({ followed: !s.followed }) }]),
     { icon: <Bookmark fill={s.watchlist ? 'currentColor' : 'none'} />, label: 'Watchlist', on: s.watchlist, run: () => state.mutate({ watchlist: !s.watchlist }) },
     { icon: <ListPlus />, label: 'Add to list', run: () => setDialog('list') },
     ...(movie && !s.plays ? [{ icon: <CalendarDays />, label: 'Another date', run: () => setDialog('when') }] : []),

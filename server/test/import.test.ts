@@ -84,7 +84,8 @@ user-series-1,81189,Breaking Bad,,,,true,false,2019-01-01 10:00:00
 watch-episode-1,81189,Breaking Bad,1,1,349232,,,2019-01-02 10:00:00
 rewatch-episode-1,81189,Breaking Bad,1,1,349232,,,2020-01-02 10:00:00
 user-series-2,73244,The Office (US),,,,true,true,2019-01-01 10:00:00
-watch-episode-9,424242,Unlisted Show,3,4,1,,,2019-01-02 10:00:00`,
+watch-episode-9,424242,Unlisted Show,3,4,1,,,2019-01-02 10:00:00
+user-series-3,424243,Never Started,,,,true,false,2019-03-01 10:00:00`,
     'tracking-prod-records.csv': `type,movie_name,release_date,created_at,updated_at,series_name
 watch,Dune,2021-09-15 00:00:00,2021-10-01 10:00:00,2021-10-01 10:00:00,
 towatch,Dune,2021-09-15 00:00:00,2021-09-01 10:00:00,2021-09-01 10:00:00,
@@ -92,13 +93,21 @@ towatch,Amélie,2001-04-25 00:00:00,2021-09-01 10:00:00,2021-09-01 10:00:00,
 watch,A Film Nobody Knows,1999-04-25 00:00:00,2021-09-01 10:00:00,2021-09-01 10:00:00,`,
   });
   const r = (await load('gdpr-data.zip', data)).result;
-  expect(r).toMatchObject({ source: 'TV Time', plays: 4, watchlist: 1, shows: 2, skippedCount: 1 });
+  expect(r).toMatchObject({ source: 'TV Time', plays: 4, watchlist: 2, shows: 1, skippedCount: 1 });
   expect(r.skipped[0]).toMatchObject({ title: 'A Film Nobody Knows (1999)' });
-  expect(await state('tt0903747')).toMatchObject({ followed: true, plays: 2 });
+  expect(await state('tt0903747')).toMatchObject({ watchlist: false, plays: 2 });
   expect((await state('tt0386676')).dropped).toBe(true);
   // A show with a TVDB ID is kept even though the catalogue does not know it yet.
   expect(t.get<any>('SELECT title FROM titles WHERE tvdb_id = 424242').title).toBe('Unlisted Show');
+  // Followed there: one that was never started goes on the watchlist, until it is watched.
+  const never = t.get<any>('SELECT id FROM titles WHERE tvdb_id = 424243').id, planned = async () => (await c.get(`titles/${never}`)).json.state.watchlist;
+  expect(await planned()).toBe(true);
   expect((await load('gdpr-data.zip', data)).result.plays).toBe(0);
+  const { addPlay } = await import('../src/tracking.ts'), { ensureEpisode } = await import('../src/titles.ts');
+  addPlay({ userId: 1, titleId: never, episodeId: ensureEpisode(never, 1, 1), at: '2018-01-01T00:00:00.000Z', source: 'manual' });
+  await c.put(`titles/${never}/state`, { watchlist: false });
+  expect((await load('gdpr-data.zip', data)).result.watchlist).toBe(1);
+  expect(await planned()).toBe(false);
 });
 
 test('Letterboxd and Simkl', async () => {

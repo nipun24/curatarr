@@ -106,17 +106,25 @@ export async function previewImport(userId: number, parsed: Parsed, o: ImportOpt
     }
     if (i.rating) r.ratings++;
     if (i.watchlistedAt) r.watchlist++;
-    if (i.followedAt || i.droppedAt) r.shows++;
+    if (i.droppedAt) r.shows++;
     if (i.list) r.listItems++;
+  }
+  const played = new Set([...planned.keys()].map((k) => k.split('|')[0])), dropped = new Set(parsed.items.flatMap((i) => (i.droppedAt ? [index.of(i)] : [])));
+  for (const i of parsed.items) {
+    const g = index.of(i), id = groups[g]?.titleId ?? null;
+    if (i.followedAt && !i.unsupported && groups[g]!.how !== 'none' && !played.has(String(id ?? `new${g}`)) && !dropped.has(g) && !(id && begun(userId, id))) r.watchlist++;
   }
   skip.finish();
   return { report: r, groups };
 }
 
+/** Other apps have shows that somebody follows. One that was never started goes on the watchlist; the others are in the library already. */
+const begun = (userId: number, titleId: number) => !!get('SELECT 1 FROM plays WHERE user_id = ? AND title_id = ? UNION ALL SELECT 1 FROM user_titles WHERE user_id = ? AND title_id = ? AND dropped_at IS NOT NULL', userId, titleId, userId, titleId);
+
 export const appendToList = (listId: number, titleId: number) =>
   run('INSERT INTO list_items SELECT ?, ?, coalesce((SELECT max(position) + 1 FROM list_items WHERE list_id = ?), 0), ? WHERE true ON CONFLICT DO NOTHING', listId, titleId, listId, now()).changes;
 
-const FIELDS = ['watchlisted_at', 'followed_at', 'dropped_at', 'rating', 'rated_at'] as const;
+const FIELDS = ['watchlisted_at', 'dropped_at', 'rating', 'rated_at'] as const;
 type State = Record<(typeof FIELDS)[number], string | number | null>;
 const readState = (userId: number, titleId: number): State | null => get<State>(`SELECT ${FIELDS.join(', ')} FROM user_titles WHERE user_id = ? AND title_id = ?`, userId, titleId) ?? null;
 
@@ -162,7 +170,6 @@ export async function applyImport(importId: number, userId: number, parsed: Pars
     }
     if (i.rating) { setState(userId, id, { rating: i.rating }, i.ratedAt); r.ratings++; }
     if (i.watchlistedAt) { setState(userId, id, { watchlist: true }, i.watchlistedAt); r.watchlist++; }
-    if (i.followedAt) { setState(userId, id, { followed: true }, i.followedAt); r.shows++; }
     if (i.droppedAt) { setState(userId, id, { dropped: true }, i.droppedAt); r.shows++; }
     if (i.list) {
       const lk = `${i.kind}|${i.list}`;
@@ -177,6 +184,13 @@ export async function applyImport(importId: number, userId: number, parsed: Pars
     progress(`Imported ${Math.min(n + 200, items.length)} of ${items.length}`, n / items.length);
     await pause();
   }
+  // Last, once every viewing is known.
+  tx(() => {
+    for (const i of parsed.items) {
+      const id = i.followedAt && !i.unsupported && choices[index.of(i)] !== null ? titleOf(i) : undefined;
+      if (id && !begun(userId, id)) { setState(userId, id, { watchlist: true }, i.followedAt); r.watchlist++; }
+    }
+  });
   tx(() => {
     for (const l of parsed.rules ?? []) {
       if (typeof l.name !== 'string' || get('SELECT 1 FROM lists WHERE user_id = ? AND name = ?', userId, l.name)) continue;
@@ -213,11 +227,11 @@ export function undoImport(importId: number, userId: number) {
     for (const c of all<{ title_id: number; before: string; after: string | null }>("SELECT title_id, before, after FROM import_changes WHERE import_id = ? AND type = 'state' ORDER BY id DESC", importId)) {
       const before = JSON.parse(c.before) as State | null, after = JSON.parse(c.after ?? 'null') as State | null, current = readState(userId, c.title_id);
       const next = Object.fromEntries(FIELDS.map((f) => [f, current?.[f] ?? null])) as State;
-      for (const f of ['watchlisted_at', 'followed_at', 'dropped_at'] as const) if (same(current, after, f)) next[f] = before?.[f] ?? null;
+      for (const f of ['watchlisted_at', 'dropped_at'] as const) if (same(current, after, f)) next[f] = before?.[f] ?? null;
       if (same(current, after, 'rating') && same(current, after, 'rated_at')) { next.rating = before?.rating ?? null; next.rated_at = before?.rated_at ?? null; }
       run('DELETE FROM user_titles WHERE user_id = ? AND title_id = ?', userId, c.title_id);
-      if (next.watchlisted_at || next.followed_at || next.dropped_at || next.rating) {
-        run(`INSERT INTO user_titles (user_id, title_id, ${FIELDS.join(', ')}) VALUES (?, ?, ?, ?, ?, ?, ?)`, userId, c.title_id, ...FIELDS.map((f) => next[f]));
+      if (next.watchlisted_at || next.dropped_at || next.rating) {
+        run(`INSERT INTO user_titles (user_id, title_id, ${FIELDS.join(', ')}) VALUES (?, ?, ?, ?, ?, ?)`, userId, c.title_id, ...FIELDS.map((f) => next[f]));
       }
     }
     for (const c of all<{ title_id: number; list_id: number }>("SELECT title_id, list_id FROM import_changes WHERE import_id = ? AND type = 'item'", importId)) {

@@ -47,14 +47,14 @@ export function exportUser(userId: number) {
   const base = (r: Row) => ({ kind: r.kind, title: r.title, year: r.year ?? undefined, ids: { imdb: r.imdb ?? undefined, tmdb: r.tmdb ?? undefined, tvdb: r.tvdb ?? undefined } });
   const plays = all<Row & { season: number | null; number: number | null; watched_at: string }>(
     `SELECT ${ids}, e.season, e.number, p.watched_at FROM plays p JOIN titles t ON t.id = p.title_id LEFT JOIN episodes e ON e.id = p.episode_id WHERE p.user_id = ? ORDER BY p.watched_at`, userId);
-  const states = all<Row & { watchlisted_at: string | null; followed_at: string | null; dropped_at: string | null; rating: number | null; rated_at: string | null }>(
+  const states = all<Row & { watchlisted_at: string | null; dropped_at: string | null; rating: number | null; rated_at: string | null }>(
     `SELECT ${ids}, u.* FROM user_titles u JOIN titles t ON t.id = u.title_id WHERE u.user_id = ?`, userId);
   const lists = all<Row & { name: string }>(`SELECT ${ids}, l.name FROM list_items li JOIN lists l ON l.id = li.list_id JOIN titles t ON t.id = li.title_id WHERE l.user_id = ? AND l.mode = 'static' ORDER BY l.id, li.position`, userId);
   return {
     format: 'curatarr', version: 1, app: config.version, exportedAt: now(),
     items: [
       ...plays.map((r) => ({ ...base(r), season: r.season ?? undefined, episode: r.number ?? undefined, watched: true, watchedAt: r.watched_at })),
-      ...states.map((r) => ({ ...base(r), watchlistedAt: r.watchlisted_at ?? undefined, followedAt: r.followed_at ?? undefined, droppedAt: r.dropped_at ?? undefined, rating: r.rating ?? undefined, ratedAt: r.rated_at ?? undefined })),
+      ...states.map((r) => ({ ...base(r), watchlistedAt: r.watchlisted_at ?? undefined, droppedAt: r.dropped_at ?? undefined, rating: r.rating ?? undefined, ratedAt: r.rated_at ?? undefined })),
       ...lists.map((r) => ({ ...base(r), list: r.name.replace(/ \(shows\)$/, '') })),
     ],
     rules: all<{ name: string; kind: string; mode: string; rules: string | null; url: string | null }>("SELECT name, kind, mode, rules, url FROM lists WHERE user_id = ? AND mode <> 'static'", userId).map((l) => ({ ...l, rules: l.rules && JSON.parse(l.rules) })),

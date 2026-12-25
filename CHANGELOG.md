@@ -1,5 +1,9 @@
 # Changes
 
+## 1.7.0
+
+- Follow is gone, because the watchlist does the same: a show on it has its new episodes on the Calendar, and moves to your library with the first episode you watch. Shows you followed and never started are moved to your watchlist. Imports do the same with shows followed elsewhere.
+
 ## 1.6.2
 
 - Track opens with the keyboard ready on phones, without a second tap on the search box.

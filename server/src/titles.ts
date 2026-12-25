@@ -126,8 +126,8 @@ function mergeTitle(d: Db, from: number, to: number) {
       } else d.prepare('UPDATE episodes SET title_id = ? WHERE id = ?').run(to, e.id);
     }
     for (const t of ['plays', 'removed_plays', 'import_changes']) d.prepare(`UPDATE ${t} SET title_id = ? WHERE title_id = ?`).run(to, from);
-    d.prepare(`INSERT INTO user_titles SELECT user_id, ?, watchlisted_at, followed_at, dropped_at, rating, rated_at FROM user_titles WHERE title_id = ?
-      ON CONFLICT DO UPDATE SET watchlisted_at = coalesce(watchlisted_at, excluded.watchlisted_at), followed_at = coalesce(followed_at, excluded.followed_at),
+    d.prepare(`INSERT INTO user_titles SELECT user_id, ?, watchlisted_at, dropped_at, rating, rated_at FROM user_titles WHERE title_id = ?
+      ON CONFLICT DO UPDATE SET watchlisted_at = coalesce(watchlisted_at, excluded.watchlisted_at),
       dropped_at = coalesce(dropped_at, excluded.dropped_at), rating = coalesce(rating, excluded.rating), rated_at = coalesce(rated_at, excluded.rated_at)`).run(to, from);
     d.prepare('DELETE FROM user_titles WHERE title_id = ?').run(from);
     for (const t of ['list_items', 'arr_library', 'arr_pushes', 'plex_library', 'jellyfin_library', 'rejected_titles']) {

@@ -158,7 +158,7 @@ export const canDescribeMovies = () => instances('movie').length > 0 || hasTmdb(
 export async function refreshTracked(progress: (m: string, f?: number) => void) {
   const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
   const rows = all<Title>(
-    `SELECT t.* FROM titles t WHERE t.kind = 'show' AND (EXISTS (SELECT 1 FROM plays p WHERE p.title_id = t.id) OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id AND (u.followed_at IS NOT NULL OR u.watchlisted_at IS NOT NULL)))
+    `SELECT t.* FROM titles t WHERE t.kind = 'show' AND (EXISTS (SELECT 1 FROM plays p WHERE p.title_id = t.id) OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id AND u.watchlisted_at IS NOT NULL))
      AND (t.meta_refreshed_at IS NULL OR t.meta_refreshed_at < CASE WHEN t.status = 'ended' THEN ? ELSE ? END) ORDER BY t.meta_refreshed_at LIMIT 2000`, ago(24 * 30), ago(11));
   let failed = 0, streak = 0;
   for (const [i, t] of rows.entries()) {

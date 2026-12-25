@@ -35,11 +35,11 @@ function Item({ d }: { d: Drop }) {
   </Link>;
 }
 
-/** The next 30 days of the shows somebody follows or watches, by month. */
+/** The next 30 days of the shows somebody watches or plans to watch, by month. */
 export function Calendar() {
   const q = useQuery({ queryKey: ['calendar'], queryFn: () => api<Up[]>('calendar') });
   return <><Head title="Calendar" sub="New episodes of your shows in the next 30 days." />
     <Load q={q}>{(eps) => eps.length
       ? group(eps).map(([month, drops]) => <section key={month}><h2 className="month">{month}</h2><div className="grid">{drops.map((d) => <Item key={d.key} d={d} />)}</div></section>)
-      : <Empty title="Nothing in the next 30 days" text="Episodes appear here once you watch or follow a show that is still running." />}</Load></>;
+      : <Empty title="Nothing in the next 30 days" text="Episodes appear here once you watch a show that is still running, or put it on your watchlist." />}</Load></>;
 }

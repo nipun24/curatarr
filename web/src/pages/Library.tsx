@@ -19,7 +19,7 @@ function Shows() {
   const [f, setF] = useKept<Show['state'] | 'all'>('library.progress', 'all');
   const [n, setN] = useKept('library.shown', 90);
   return <Load q={q}>{(d) => {
-    if (!d.length) return <Start text="Shows appear once you watch an episode or follow them." />;
+    if (!d.length) return <Start text="Shows appear once you watch an episode." />;
     const count = (s: string) => d.filter((x) => x.state === s).length;
     const hit = d.filter((x) => f === 'all' || x.state === f);
     return <div className="stack" style={{ gap: 22 }}><div><Seg label="Progress" value={f} onChange={(v) => { setF(v); setN(90); }} options={[['all', `All ${d.length}`], ['watching', `Watching ${count('watching')}`], ['caught-up', `Caught up ${count('caught-up')}`], ['finished', `Finished ${count('finished')}`], ['dropped', `Dropped ${count('dropped')}`]]} /></div>

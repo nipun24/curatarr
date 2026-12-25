@@ -145,7 +145,7 @@ export function choose(uid: number, seen: Opinion[], base: Usual): Record<Shelf,
   // Anything somebody has an opinion on, or has put on a list of their own, is no discovery.
   const known = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
   // A movie on the watchlist may have been seen meanwhile, so the "seen it?" shelf looks at those too.
-  const handled = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (dropped_at IS NOT NULL OR rating IS NOT NULL OR followed_at IS NOT NULL) UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
+  const handled = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (dropped_at IS NOT NULL OR rating IS NOT NULL) UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
   const fits = (t: Title | undefined, kind: Kind, votes: number, skip = known): t is Title => !!t && !skip.has(t.id) && t.kind === kind && TYPES[kind].includes(t.type) && t.votes >= votes && (t.rating ?? 0) >= 5.5 && !!t.year && t.year <= year;
   const discover = (kind: Kind) => {
     const from = new Map<number, { sum: number; best: number; by: Opinion }>();
@@ -233,7 +233,7 @@ export function keepFresh(uid: number): boolean {
 export const suggested = (uid: number, shelf: Shelf, limit: number) => all<Title & { reason: string }>(
   `SELECT t.*, s.reason FROM suggestions s JOIN titles t ON t.id = s.title_id WHERE s.user_id = @uid AND s.shelf = @shelf
    AND NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = @uid AND p.title_id = t.id) AND NOT EXISTS (SELECT 1 FROM rejected_titles r WHERE r.user_id = @uid AND r.title_id = t.id)
-   AND NOT EXISTS (SELECT 1 FROM user_titles u WHERE u.user_id = @uid AND u.title_id = t.id AND (u.dropped_at IS NOT NULL OR u.rating IS NOT NULL OR u.followed_at IS NOT NULL)) ORDER BY s.position LIMIT @limit`, { uid, shelf, limit });
+   AND NOT EXISTS (SELECT 1 FROM user_titles u WHERE u.user_id = @uid AND u.title_id = t.id AND (u.dropped_at IS NOT NULL OR u.rating IS NOT NULL)) ORDER BY s.position LIMIT @limit`, { uid, shelf, limit });
 
 export function reject(uid: number, titleId: number, on: boolean) {
   if (on) run('INSERT INTO rejected_titles VALUES (?, ?, ?) ON CONFLICT DO NOTHING', uid, titleId, now());

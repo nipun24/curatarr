@@ -48,17 +48,16 @@ export function restorePlays(userId: number, ids: number[]): number {
   }).length);
 }
 
-interface StatePatch { watchlist?: boolean; followed?: boolean; dropped?: boolean; rating?: number | null }
+interface StatePatch { watchlist?: boolean; dropped?: boolean; rating?: number | null }
 export function setState(userId: number, titleId: number, s: StatePatch, at = now()) {
   run('INSERT INTO user_titles (user_id, title_id) VALUES (?, ?) ON CONFLICT DO NOTHING', userId, titleId);
-  const set = (col: 'watchlisted_at' | 'followed_at' | 'dropped_at', on: boolean) => on
+  const set = (col: 'watchlisted_at' | 'dropped_at', on: boolean) => on
     ? run(`UPDATE user_titles SET ${col} = coalesce(${col}, ?) WHERE user_id = ? AND title_id = ?`, at, userId, titleId)
     : run(`UPDATE user_titles SET ${col} = NULL WHERE user_id = ? AND title_id = ?`, userId, titleId);
   if (s.watchlist !== undefined) set('watchlisted_at', s.watchlist);
-  if (s.followed !== undefined) set('followed_at', s.followed);
   if (s.dropped !== undefined) set('dropped_at', s.dropped);
   if (s.rating !== undefined) run('UPDATE user_titles SET rating = ?, rated_at = ? WHERE user_id = ? AND title_id = ?', s.rating, s.rating === null ? null : at, userId, titleId);
-  run('DELETE FROM user_titles WHERE user_id = ? AND title_id = ? AND watchlisted_at IS NULL AND followed_at IS NULL AND dropped_at IS NULL AND rating IS NULL', userId, titleId);
+  run('DELETE FROM user_titles WHERE user_id = ? AND title_id = ? AND watchlisted_at IS NULL AND dropped_at IS NULL AND rating IS NULL', userId, titleId);
 }
 
 /** Marks episodes watched. `at` may be 'aired' to use each episode's own air date. */
@@ -79,9 +78,7 @@ export const unwatchEpisodes = (userId: number, ids: number[]) =>
 
 // Lookups in plays name the title as well as the episode. Without it, SQLite reads the user's whole history for every episode.
 const SHOW_PROGRESS = `
-  WITH mine AS (SELECT title_id, max(watched_at) last FROM plays WHERE user_id = @user AND episode_id IS NOT NULL GROUP BY title_id
-    UNION SELECT title_id, followed_at FROM user_titles WHERE user_id = @user AND followed_at IS NOT NULL),
-  shows AS (SELECT title_id, max(last) last FROM mine GROUP BY title_id),
+  WITH shows AS (SELECT title_id, max(watched_at) last FROM plays WHERE user_id = @user AND episode_id IS NOT NULL GROUP BY title_id),
   prog AS (SELECT s.title_id, s.last, count(e.id) aired, count(CASE WHEN EXISTS (SELECT 1 FROM plays p WHERE p.user_id = @user AND p.title_id = e.title_id AND p.episode_id = e.id) THEN 1 END) watched
     FROM shows s LEFT JOIN episodes e ON e.title_id = s.title_id AND e.season > 0 AND ${AIRED} GROUP BY s.title_id)`;
 
@@ -115,12 +112,12 @@ export const episodeStrip = (userId: number, titleId: number) => {
   return seasons;
 };
 
-/** Episodes from yesterday to `days` days ahead (a day either side, for time zones), of shows somebody watches, follows or plans to watch, and has not dropped. */
+/** Episodes from yesterday to `days` days ahead (a day either side, for time zones), of shows somebody watches or plans to watch, and has not dropped. */
 export function upcoming(userId: number, days: number) {
   const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
   return all<Episode & { show: string }>(
     `SELECT e.*, t.title show FROM episodes e JOIN titles t ON t.id = e.title_id WHERE e.season > 0 AND e.air_date >= ? AND e.air_date < ? AND e.title_id IN (
-       SELECT title_id FROM plays WHERE user_id = ? AND episode_id IS NOT NULL UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (followed_at IS NOT NULL OR watchlisted_at IS NOT NULL))
+       SELECT title_id FROM plays WHERE user_id = ? AND episode_id IS NOT NULL UNION SELECT title_id FROM user_titles WHERE user_id = ? AND watchlisted_at IS NOT NULL)
      AND NOT EXISTS (SELECT 1 FROM user_titles d WHERE d.user_id = ? AND d.title_id = e.title_id AND d.dropped_at IS NOT NULL)
      ORDER BY e.air_date, t.title, e.season, e.number LIMIT 500`, day(-1), day(days + 1), userId, userId, userId);
 }
@@ -128,7 +125,7 @@ export function upcoming(userId: number, days: number) {
 export function userState(userId: number, titleId: number) {
   const s = get<any>('SELECT * FROM user_titles WHERE user_id = ? AND title_id = ?', userId, titleId);
   const p = get<{ n: number; last: string | null }>('SELECT count(*) n, max(watched_at) last FROM plays WHERE user_id = ? AND title_id = ?', userId, titleId)!;
-  return { watchlist: !!s?.watchlisted_at, followed: !!s?.followed_at, dropped: !!s?.dropped_at, rating: s?.rating ?? null, plays: p.n, lastWatched: p.last };
+  return { watchlist: !!s?.watchlisted_at, dropped: !!s?.dropped_at, rating: s?.rating ?? null, plays: p.n, lastWatched: p.last };
 }
 
 export function markMovie(userId: number, titleId: number, at: string) {

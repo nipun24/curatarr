@@ -233,7 +233,7 @@ export default async function (app: FastifyInstance) {
   });
   app.put('/titles/:id/state', async (req) => {
     const t = getTitle(idOf(req.params));
-    const b = parse(z.object({ watchlist: z.boolean(), followed: z.boolean(), dropped: z.boolean(), rating: z.number().int().min(1).max(10).nullable() }).partial(), req.body);
+    const b = parse(z.object({ watchlist: z.boolean(), dropped: z.boolean(), rating: z.number().int().min(1).max(10).nullable() }).partial(), req.body);
     tx(() => track.setState(req.user!.id, t.id, b));
     return track.userState(req.user!.id, t.id);
   });

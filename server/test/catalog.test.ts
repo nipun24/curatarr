@@ -71,12 +71,12 @@ test('a title imported before the catalogue knew it is merged with its history',
   track.addPlay({ userId: uid, titleId: stub.id, episodeId: titles.ensureEpisode(stub.id, 1, 1), at: '2020-01-01T00:00:00Z', source: 'x' });
   track.addPlay({ userId: uid, titleId: stub.id, episodeId: titles.ensureEpisode(stub.id, 1, 2), at: '2020-01-02T00:00:00Z', source: 'plex' });
   track.removePlays(uid, 'episode_id', titles.ensureEpisode(stub.id, 1, 2));
-  track.setState(uid, stub.id, { followed: true, rating: 8 });
+  track.setState(uid, stub.id, { watchlist: true, rating: 8 });
   expect((await seedCatalog(t)).merged).toBe(1);
   expect(t.get('SELECT 1 FROM titles WHERE id = ?', stub.id)).toBeUndefined();
   expect(t.get<any>('SELECT * FROM plays').title_id).toBe(target);
   expect(track.addPlay({ userId: uid, titleId: target, episodeId: titles.ensureEpisode(target, 1, 2), at: '2020-01-02T00:00:00Z', source: 'plex' })).toBe(false); // still remembered as deleted
-  expect(track.userState(uid, target)).toMatchObject({ followed: true, rating: 8, plays: 1 });
+  expect(track.userState(uid, target)).toMatchObject({ watchlist: true, rating: 8, plays: 1 });
   expect(t.db.pragma('foreign_key_check')).toEqual([]);
 });
 

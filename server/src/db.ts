@@ -282,6 +282,19 @@ const migrations: string[] = [
   -- Read again every hour, so backups leave it out.
   CREATE TABLE jellyfin_library (title_id INTEGER PRIMARY KEY REFERENCES titles ON DELETE CASCADE, item_id TEXT NOT NULL);
   `,
+  `
+  -- Following a show did little that the watchlist does not. What was followed and never started moves there, also in the notes that undo an import.
+  CREATE TEMP TABLE moved AS SELECT user_id, title_id FROM user_titles u WHERE followed_at IS NOT NULL AND watchlisted_at IS NULL AND dropped_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = u.user_id AND p.title_id = u.title_id);
+  UPDATE import_changes SET
+    before = CASE WHEN json_extract(before, '$.followed_at') IS NULL THEN before ELSE json_set(before, '$.watchlisted_at', coalesce(json_extract(before, '$.watchlisted_at'), json_extract(before, '$.followed_at'))) END,
+    after = CASE WHEN json_extract(after, '$.followed_at') IS NULL THEN after ELSE json_set(after, '$.watchlisted_at', coalesce(json_extract(after, '$.watchlisted_at'), json_extract(after, '$.followed_at'))) END
+    WHERE type = 'state' AND EXISTS (SELECT 1 FROM moved m JOIN imports i ON i.user_id = m.user_id WHERE i.id = import_changes.import_id AND m.title_id = import_changes.title_id);
+  UPDATE user_titles SET watchlisted_at = followed_at WHERE (user_id, title_id) IN (SELECT user_id, title_id FROM moved);
+  DROP TABLE moved;
+  ALTER TABLE user_titles DROP COLUMN followed_at;
+  DELETE FROM user_titles WHERE watchlisted_at IS NULL AND dropped_at IS NULL AND rating IS NULL;
+  `,
 ];
 
 export function openDb(file: string): Db {
