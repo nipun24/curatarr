@@ -10,13 +10,13 @@ interface Done { playId: number; episode: Episode | null; next?: Episode | null;
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 
 /** Type a few letters, tap once, and it is recorded. The date and a rating can follow, but nothing asks for them. */
-export function Tracker({ suggest, focus, placeholder = 'Search a movie or show to track' }: { suggest?: boolean; focus?: boolean; placeholder?: string }) {
+function Tracker() {
   const [q, setQ] = useState('');
   const term = useDebounced(q.trim(), 180), on = term.length > 1;
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
   // Kept out of the refresh after each change, so that rows stay where they are while somebody is tapping them.
-  const found = useQuery({ queryKey: ['track', on ? term : ''], queryFn: () => api<Row[]>(`track?${new URLSearchParams({ q: on ? term : '' })}`), enabled: on || !!suggest, placeholderData: keepPreviousData, staleTime: 0, gcTime: 0 });
-  const rows = on || suggest ? found.data : undefined;
+  const found = useQuery({ queryKey: ['track', on ? term : ''], queryFn: () => api<Row[]>(`track?${new URLSearchParams({ q: on ? term : '' })}`), placeholderData: keepPreviousData, staleTime: 0, gcTime: 0 });
+  const rows = found.data;
   const move = (e: React.KeyboardEvent) => {
     if (!['ArrowDown', 'ArrowUp'].includes(e.key) && !(e.key === 'Enter' && e.target === input.current)) return;
     const all = [input.current!, ...box.current!.querySelectorAll<HTMLElement>('.track-main')], at = all.indexOf(document.activeElement as HTMLElement);
@@ -25,8 +25,8 @@ export function Tracker({ suggest, focus, placeholder = 'Search a movie or show 
     all[Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowUp' ? -1 : 1)))]!.focus();
   };
   return <div className="tracker" ref={box} onKeyDown={move}>
-    <label className="find"><Search size={20} aria-hidden /><input ref={input} data-focus={focus} type="search" aria-label="What did you watch?" placeholder={placeholder} autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-    {found.error && (on || suggest) && <p className="bad small" role="alert">{found.error.message}</p>}
+    <label className="find"><Search size={20} aria-hidden /><input ref={input} data-focus type="search" aria-label="What did you watch?" placeholder="Search a movie or show to track" autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+    {found.error && <p className="bad small" role="alert">{found.error.message}</p>}
     {rows && (rows.length ? <div className="track-rows" aria-live="polite">{!on && <p className="small soft">Most likely next</p>}{rows.map((t) => <TrackRow key={t.id} t={t} />)}</div> : on && !found.isFetching && <p className="soft">Nothing found. Try fewer letters, or paste an IMDb link.</p>)}
   </div>;
 }
@@ -65,4 +65,4 @@ function TrackRow({ t }: { t: Row }) {
   </div>;
 }
 
-export const TrackDialog = ({ onClose }: { onClose: () => void }) => <Dialog title="What did you watch?" onClose={onClose} className="track-dialog"><Tracker suggest focus /></Dialog>;
+export const TrackDialog = ({ onClose }: { onClose: () => void }) => <Dialog title="What did you watch?" onClose={onClose} className="track-dialog"><Tracker /></Dialog>;

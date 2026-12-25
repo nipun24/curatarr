@@ -2,7 +2,7 @@
 
 Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One container, one data folder.
 
-![Home, with a search to track anything and the next episode of each show](docs/screenshots/home.jpg)
+![Home, with the next episode of each show and suggestions](docs/screenshots/home.jpg)
 
 - **Track** a movie or the next episode from any page with one tap, or let Plex, Jellyfin or an API do it. Install it on your phone like an app.
 - **Suggestions** on Home, made on your server from what you watch, each with its reason. No ratings needed.
@@ -90,7 +90,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag            | What you get                        |
 | -------------- | ----------------------------------- |
 | `latest`       | The newest build of the main branch |
-| `1.7.0`, `1.7` | A fixed release |
+| `1.7.1`, `1.7` | A fixed release |
 | `sha-…`        | One exact build, to go back to      |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.

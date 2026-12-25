@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { Link } from 'react-router';
 import { api, code, num, post, type Episode, type Title, type User } from '../api.ts';
-import { Tracker } from '../Track.tsx';
 import { Card, Empty, Head, Load, Poster, say, Strip, useAct, usePageName } from '../ui.tsx';
 
 interface Under { title: Title; episode: Episode; strip: string[]; aired: number; watched: number }
@@ -30,17 +29,16 @@ function Next({ x }: { x: Under }) {
 
 export function Home({ user }: { user: User }) {
   const q = useQuery({ queryKey: ['home'], queryFn: () => api<HomeData>('home'), refetchInterval: (x) => (x.state.data?.catalogReady && !x.state.data.choosing ? false : 4000) });
-  const narrow = matchMedia('(max-width: 600px)').matches;
   usePageName('Home');
   return <div className="home">
     <h1 className="unseen">Home</h1>
-    <section><Tracker placeholder={narrow ? 'What did you watch?' : 'What did you watch? Search a movie or show to track'} /></section>
     <Load q={q}>{(d) => {
       const mine = d.picks.some((p) => p.from !== 'seen');
       return <>
         {!d.catalogReady && <CatalogNotice user={user} />}
         {d.next.length > 0 && <section><Head level={2} title="Up next">{d.waiting > d.next.length && <Link className="btn quiet" to="/library/shows">All {num(d.waiting)} shows</Link>}</Head><div className="next three">{d.next.map((x) => <Next key={x.title.id} x={x} />)}</div></section>}
-        {!d.started && <section><Empty title="Bring your history with you" text="Import what you have tracked on IMDb, Trakt, TV Time, Letterboxd or Simkl, connect Plex or Jellyfin, or search above to start by hand."><Link className="btn main" to="/import">Import history</Link>{user.role === 'admin' && <Link className="btn" to="/settings/media">Connect Plex or Jellyfin</Link>}</Empty></section>}
+        {!d.started && <section><Empty title="Bring your history with you" text="Import what you have tracked on IMDb, Trakt, TV Time, Letterboxd or Simkl, connect Plex or Jellyfin, or press Track to start by hand."><Link className="btn main" to="/import">Import history</Link>{user.role === 'admin' && <Link className="btn" to="/settings/media">Connect Plex or Jellyfin</Link>}</Empty></section>}
+        {d.started && !d.next.length && !d.picks.length && <section><Empty title="You are all caught up" text="New episodes of your shows appear here. Press Track when you have watched something."><Link className="btn" to="/discover">Find something</Link></Empty></section>}
         {d.picks.length > 0 && <section><Head level={2} title={mine ? 'Suggested for you' : 'Seen any of these?'} /><div className="grid picks">{d.picks.map((t) => <Card key={t.id} t={t} offer={t} />)}</div></section>}
       </>;
     }}</Load>
