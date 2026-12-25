@@ -90,7 +90,7 @@ The database is upgraded on start. Going back to an older version needs a backup
 | Tag            | What you get                        |
 | -------------- | ----------------------------------- |
 | `latest`       | The newest build of the main branch |
-| `1.7.1`, `1.7` | A fixed release |
+| `1.8.0`, `1.8` | A fixed release |
 | `sha-…`        | One exact build, to go back to      |
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.

@@ -9,7 +9,7 @@ import { ageRatings, facets, searchTags, TAG_TYPES } from '../facts.ts';
 import { checkReferences, countMatches, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
 import { details, PHOTO } from '../details.ts';
-import { canDescribeMovies, castPhoto, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
+import { canDescribeMovies, tmdbPicture, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
 import { jellyfinLink } from '../jellyfin.ts';
 import { pagesOf } from '../pages.ts';
 import { plexLink } from '../plex.ts';
@@ -212,9 +212,9 @@ export default async function (app: FastifyInstance) {
   app.get('/titles/:id/details', async (req) => details(getTitle(idOf(req.params))));
   app.get('/titles/:id/pages', async (req) => pagesOf(getTitle(idOf(req.params))));
   app.get('/titles/:id/similar', async (req) => decorate(req.user!.id, await moreLike(req.user!.id, getTitle(idOf(req.params)))));
-  app.get('/cast/:name', { config: { rateLimit: false } }, async (req, reply) => {
+  for (const kind of ['cast', 'backdrop'] as const) app.get(`/${kind}/:name`, { config: { rateLimit: false } }, async (req, reply) => {
     const { name } = parse(z.object({ name: z.string().regex(PHOTO) }), req.params);
-    const file = await castPhoto(name);
+    const file = await tmdbPicture(kind, name);
     if (!file) return reply.code(204).header('Cache-Control', 'private, max-age=600').send();
     return reply.header('Cache-Control', 'private, max-age=604800').type(file.endsWith('png') ? 'image/png' : file.endsWith('webp') ? 'image/webp' : 'image/jpeg').send(fs.createReadStream(file));
   });

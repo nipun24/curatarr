@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bookmark, Check, CircleHelp, HardDrive, MoreHorizontal, X } from 'lucide-react';
+import { Bookmark, Check, CircleHelp, HardDrive, MoreHorizontal, Star, X } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigationType } from 'react-router';
 import { api, code, compact, del, num, post, put, refresh, type List, type Title } from './api.ts';
@@ -80,7 +80,7 @@ export function useKept<T>(name: string, start: T) {
 export const useDebounced = <T,>(v: T, ms = 300) => { const [d, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]); return d; };
 export const useLists = () => useQuery({ queryKey: ['lists'], queryFn: () => api<List[]>('lists') });
 
-export const Stars = ({ value, onRate }: { value: number | null; onRate: (n: number | null) => void }) => <div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" className={(value ?? 0) >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={value === n} onClick={() => onRate(value === n ? null : n)}><i /></button>)}</div>;
+export const Stars = ({ value, onRate }: { value: number | null; onRate: (n: number | null) => void }) => <div className="stars" role="group" aria-label="Your rating">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" className={(value ?? 0) >= n ? 'on' : ''} aria-label={`Rate ${n} out of 10`} aria-pressed={value === n} onClick={() => onRate(value === n ? null : n)}><Star /></button>)}<b className="num" aria-hidden>{value && `${value}/10`}</b></div>;
 /** Records a movie, or the next episode of a show, with one tap. */
 export function useTrack(t: { id: number; title: string; watchlist?: boolean }) {
   const undo = useAct(async (playId: number) => { await del(`plays/${playId}`); if (t.watchlist) await put(`titles/${t.id}/state`, { watchlist: true }); });

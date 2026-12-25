@@ -2,18 +2,18 @@ import { useQuery } from '@tanstack/react-query';
 import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, MoreHorizontal, Play, RefreshCw, Send } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, client, code, countryName, fmtDate, languageName, num, post, put, del, type Episode, type Title } from '../api.ts';
+import { api, client, code, countryName, fmtDate, fmtLength, languageName, num, post, put, del, type Episode, type Title, type User } from '../api.ts';
 import { Bone, Bones, Card, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
 
-export function TitlePage() {
+export function TitlePage({ user }: { user: User }) {
   const { id } = useParams();
   const q = useQuery({ queryKey: ['title', id], queryFn: () => api(`titles/${id}`), refetchInterval: (x) => ((x.state.data as any)?.refreshing ? 600 : false) });
-  return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} />}</Load>;
+  return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} country={user.country} />}</Load>;
 }
 const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));
 const mark = (e: Episode) => (e.watchedAt ? 'w' : e.aired ? 'a' : 'u');
 
-function Detail({ t }: { t: any }) {
+function Detail({ t, country }: { t: any; country: string }) {
   usePageName(t.year ? `${t.title} (${t.year})` : t.title);
   const [dialog, setDialog] = useState<'list' | 'when' | 'clear' | null>(null);
   const state = useAct((p: object) => put(`titles/${t.id}/state`, p));
@@ -32,31 +32,31 @@ function Detail({ t }: { t: any }) {
   const run = t.kind !== 'show' ? null : t.endYear || t.status === 'ended' ? 'Ended' : t.status === 'upcoming' ? 'Upcoming' : t.status === 'continuing' ? 'Continuing' : null;
   const years = t.kind === 'show' && t.year ? (t.endYear === t.year || (t.status === 'ended' && !t.endYear) ? t.year : `${t.year}–${t.endYear ?? 'now'}`) : t.year;
   const by = x?.directors?.length ? `Directed by ${x.directors.join(', ')}` : x?.creators?.length ? `Created by ${x.creators.join(', ')}` : null;
-  const rated = x?.certificates && ageRating(x.certificates);
+  const rated = x?.certificates && ageRating(x.certificates, country);
   const movie = t.kind === 'movie';
   const tiles: Tile[] = [
     { icon: <Bookmark fill={s.watchlist ? 'currentColor' : 'none'} />, label: 'Watchlist', on: s.watchlist, run: () => state.mutate({ watchlist: !s.watchlist }) },
     { icon: <ListPlus />, label: 'Add to list', run: () => setDialog('list') },
+    ...(x?.trailer ? [{ icon: <Clapperboard />, label: 'Trailer', href: `https://www.youtube.com/watch?v=${x.trailer}` }] : []),
     ...(movie && !s.plays ? [{ icon: <CalendarDays />, label: 'Another date', run: () => setDialog('when') }] : []),
     ...(movie ? [] : [{ icon: <Ban />, label: s.dropped ? 'Dropped' : 'Drop', on: s.dropped, run: () => state.mutate({ dropped: !s.dropped }) }]),
     ...(t.plex ? [{ icon: <Play />, label: 'Open in Plex', href: t.plex }] : []),
     ...(t.jellyfin ? [{ icon: <Play />, label: 'Open in Jellyfin', href: t.jellyfin }] : []),
-    ...(x?.trailer ? [{ icon: <Clapperboard />, label: 'Trailer', href: trailer(x.trailer), phone: true }] : []),
     ...targets.map((i: any) => ({ icon: <Send />, label: `Send to ${i.name}`, busy: send.isPending, run: () => send.mutate(i) })),
   ];
   return <div className="detail">
+    {x?.backdrop && <div className="art" aria-hidden><img src={`/api/v1/backdrop/${x.backdrop}`} alt="" onLoad={(e) => e.currentTarget.classList.add('in')} /></div>}
     <Poster id={t.id} title={t.title} year={t.year} />
     <div className="lead">
       <div className="heading">
         <h1>{t.title}</h1>{t.originalTitle && <p className="soft">{t.originalTitle}</p>}
         {by ? <p className="by">{by}</p> : waiting && <p className="by bones" aria-hidden><Bone w={170} /></p>}
-        <div className="facts num">{run && <span className={`airing ${run.toLowerCase()}`}>{run}</span>}<span>{years}</span>{t.runtime && <span>{t.runtime} min</span>}{rated && <span title={`Age rating in ${rated.where}`}>{rated.is}</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}</div>
+        <div className="facts num">{run && <span className={`airing ${run.toLowerCase()}`}>{run}</span>}<span>{years}</span>{t.runtime && <span>{fmtLength(t.runtime)}</span>}{rated && <span title={`Age rating in ${rated.where}`}>{rated.is}</span>}{t.genres.length > 0 && <span>{t.genres.join(', ')}</span>}</div>
       </div>
       <Ratings t={t} x={x} waiting={waiting} />
       <div className="story">
         {x?.tagline && <p className="tagline">{x.tagline}</p>}
         {t.overview ? <p className="overview">{t.overview}</p> : waiting || t.refreshing ? <Bones label="Loading the summary"><SummaryBones /></Bones> : movie && <p className="overview soft">No summary. Connecting Radarr, or adding a TMDB key, fills in posters and summaries for movies.</p>}
-        {x?.trailer && <a className="btn quiet watch" href={trailer(x.trailer)} target="_blank" rel="noreferrer"><Clapperboard size={16} />Trailer</a>}
         {x?.problem && <p className="small soft" role="status">The cast and TMDB score could not be loaded. {x.problem}</p>}
       </div>
     </div>
@@ -66,7 +66,7 @@ function Detail({ t }: { t: any }) {
           : <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={19} />Mark watched</button>)}
         {t.next && <button className="btn main" disabled={track.isPending} onClick={() => track.mutate()}><Check size={19} />Mark {code(t.next.season, t.next.number)} watched</button>}
         <Tiles title={t.title} tiles={tiles} />
-        <div className="yours"><span className="small soft num">{s.rating ? `Your rating: ${s.rating}/10` : 'Rate it'}</span><Stars value={s.rating} onRate={(rating) => state.mutate({ rating })} /></div>
+        <div className="yours"><Stars value={s.rating} onRate={(rating) => state.mutate({ rating })} /></div>
       </div>
       <div className="side">
         {t.plays.length > 0 && <section><h2>You watched it</h2><Plays plays={t.plays} /></section>}
@@ -89,9 +89,7 @@ function Detail({ t }: { t: any }) {
     {dialog === 'clear' && <Confirm title="Clear your history for this show?" text={`This removes all ${s.plays} episode viewings of ${t.title}. It cannot be undone.`} action="Clear history" onYes={() => clear.mutate()} onClose={() => setDialog(null)} />}
   </div>;
 }
-const trailer = (key: string) => `https://www.youtube.com/watch?v=${key}`;
-/** `phone`: only there on a phone, because wider screens show it elsewhere. */
-interface Tile { icon: ReactNode; label: string; on?: boolean; busy?: boolean; phone?: boolean; href?: string; run?: () => void }
+interface Tile { icon: ReactNode; label: string; on?: boolean; busy?: boolean; href?: string; run?: () => void }
 /** Everything but tracking. A phone has room for four in a row, so when there are more, the last one opens a menu with the rest. */
 function Tiles({ title, tiles }: { title: string; tiles: Tile[] }) {
   const [menu, setMenu] = useState(false);
@@ -99,7 +97,7 @@ function Tiles({ title, tiles }: { title: string; tiles: Tile[] }) {
   const one = (x: Tile, className = '', done?: () => void) => x.href ? <a key={x.label} className={className} href={x.href} target="_blank" rel="noreferrer" onClick={done}>{x.icon}{x.label}</a>
     : <button key={x.label} type="button" className={`${className} ${x.on ? 'on' : ''}`} aria-pressed={x.on} disabled={x.busy} onClick={() => { done?.(); x.run!(); }}>{x.icon}{x.label}</button>;
   return <div className="tiles">
-    {tiles.map((x, i) => one(x, `tile ${x.phone ? 'phone' : ''} ${fold && i > 2 ? 'folded' : ''}`))}
+    {tiles.map((x, i) => one(x, `tile ${fold && i > 2 ? 'folded' : ''}`))}
     {fold && <button type="button" className="tile phone" aria-haspopup="dialog" onClick={() => setMenu(true)}><MoreHorizontal />More</button>}
     {menu && <Dialog title={title} className="sheet" onClose={() => setMenu(false)}><div className="actions">{rest.map((x) => one(x, '', () => setMenu(false)))}</div></Dialog>}
   </div>;
@@ -108,9 +106,9 @@ function MoreLike({ id }: { id: number }) {
   const { data } = useQuery({ queryKey: ['similar', id], queryFn: () => api<Title[]>(`titles/${id}/similar`), staleTime: 6e5 });
   return data && data.length > 0 && <section className="like"><h2>More like this</h2><ul className="shelf" tabIndex={0} aria-label="More like this">{data.map((t) => <li key={t.id}><Card t={t} /></li>)}</ul></section>;
 }
-/** The age rating where the reader lives, if there is one, or else the American one. */
-function ageRating(c: Record<string, string>) {
-  const at = [new Intl.Locale(navigator.language).region, 'US', 'GB'].find((r) => r && c[r]);
+/** The age rating of the country chosen in Settings, if there is one, or else the American one. */
+function ageRating(c: Record<string, string>, country: string) {
+  const at = [country, 'US', 'GB'].find((r) => c[r]);
   return at ? { is: c[at]!, where: countryName(at) } : null;
 }
 const SummaryBones = () => <div className="lines" style={{ maxWidth: '68ch', margin: '22px 0' }}><Bone /><Bone w="96%" /><Bone w="62%" /></div>;

@@ -195,15 +195,16 @@ async function savePicture(url: string, base: string): Promise<string> {
 }
 
 const photos = new Map<string, Promise<string | undefined>>();
-/** A cast photo, kept locally like the posters, so browsers never contact TMDB. `name` must already be checked. */
-export function castPhoto(name: string): Promise<string | undefined> {
-  const dir = path.join(dirs().images, 'cast'), base = path.join(dir, name.replace(/\.\w+$/, ''));
+const SIZES = { cast: 'w185', backdrop: 'w1280' };
+/** A cast photo or a title's artwork, kept locally like the posters, so browsers never contact TMDB. `name` must already be checked. */
+export function tmdbPicture(kind: keyof typeof SIZES, name: string): Promise<string | undefined> {
+  const dir = path.join(dirs().images, kind), base = path.join(dir, name.replace(/\.\w+$/, ''));
   const have = Object.values(TYPES).map((x) => `${base}.${x}`).find((f) => fs.existsSync(f));
   if (have) return Promise.resolve(have);
   let p = photos.get(name);
   if (!p) {
     fs.mkdirSync(dir, { recursive: true });
-    p = limited(() => savePicture(`https://image.tmdb.org/t/p/w185/${name}`, base)).catch((e) => { log.debug('No photo', { name, error: errText(e) }); return undefined; }).finally(() => photos.delete(name));
+    p = limited(() => savePicture(`https://image.tmdb.org/t/p/${SIZES[kind]}/${name}`, base)).catch((e) => { log.debug('No picture', { name, error: errText(e) }); return undefined; }).finally(() => photos.delete(name));
     photos.set(name, p);
   }
   return p;

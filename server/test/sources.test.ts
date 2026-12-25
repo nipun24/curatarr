@@ -7,7 +7,7 @@ const MOVIES = [movie(278, 'tt0111161'), movie(194, 'tt0211915', { original_lang
   tagline: 'It begins', release_date: '2021-09-15', vote_average: 7.8, vote_count: 1000, production_companies: [{ id: 923, name: 'Legendary' }], belongs_to_collection: { id: 726871, name: 'Dune Collection' }, keywords: { keywords: [{ id: 818, name: 'based on novel or book' }, { id: 9951, name: 'alien' }] },
   credits: { cast: [{ id: 1190668, name: 'Timothée Chalamet', character: 'Paul', profile_path: '/abc12.jpg' }, { name: 'Nobody', character: '', profile_path: '/../x' }], crew: [{ id: 137427, name: 'Denis Villeneuve', job: 'Director' }, { name: 'Denis Villeneuve', job: 'Screenplay' }, { name: 'Jon Spaihts', job: 'Screenplay' }] },
   release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: '' }, { certification: 'PG-13' }] }, { iso_3166_1: 'FR', release_dates: [{ certification: '' }] }] },
-  videos: { results: [{ site: 'YouTube', type: 'Teaser', key: 'teaser1' }, { site: 'YouTube', type: 'Trailer', key: 'fanmade' }, { site: 'YouTube', type: 'Trailer', key: 'n9xhJrPXop4', official: true }] },
+  backdrop_path: '/dune1.jpg', videos: { results: [{ site: 'YouTube', type: 'Teaser', key: 'teaser1' }, { site: 'YouTube', type: 'Trailer', key: 'fanmade' }, { site: 'YouTube', type: 'Trailer', key: 'n9xhJrPXop4', official: true }] },
 }), movie(841, 'tt0087182', { original_language: 'cn' }), movie(5, 'tt7777777')];
 const SHOWS = [{ id: 1396, imdb: 'tt0903747', tvdb: 81189 }, { id: 2996, imdb: 'tt0290978', tvdb: 78107 }];
 const tmdb = await mock((r) => {
@@ -223,7 +223,7 @@ test('cast, crew and other details come from TMDB and outlive it', async () => {
   const dune = await get('tt1160419');
   expect(dune).toMatchObject({
     tagline: 'It begins', released: '2021-09-15', tmdbRating: 7.8, directors: ['Denis Villeneuve'], writers: ['Denis Villeneuve', 'Jon Spaihts'], companies: ['Legendary'],
-    certificates: { US: 'PG-13' }, trailer: 'n9xhJrPXop4', cast: [{ name: 'Timothée Chalamet', role: 'Paul', photo: 'abc12.jpg' }, { name: 'Nobody', role: null, photo: null }],
+    certificates: { US: 'PG-13' }, trailer: 'n9xhJrPXop4', backdrop: 'dune1.jpg', cast: [{ name: 'Timothée Chalamet', role: 'Paul', photo: 'abc12.jpg' }, { name: 'Nobody', role: null, photo: null }],
   });
   const asked = tmdb.seen.length;
   await get('tt1160419');
@@ -232,7 +232,7 @@ test('cast, crew and other details come from TMDB and outlive it', async () => {
   down = true;
   expect(await get('tt1160419')).toEqual(dune);
   down = false;
-  expect((await c.get('cast/..%2F..%2Fsecret.key')).status).toBe(400);
+  for (const kind of ['cast', 'backdrop']) expect((await c.get(`${kind}/..%2F..%2Fsecret.key`)).status).toBe(400);
   expect((await t.client().get(`titles/${row('tt1160419').id}/details`)).status).toBe(401);
 });
 

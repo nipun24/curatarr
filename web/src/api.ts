@@ -29,7 +29,7 @@ export const client = new QueryClient({
 export const refresh = () => client.invalidateQueries({ predicate: (q) => !['auth', 'facets', 'track'].includes(q.queryKey[0] as string) });
 
 export type Kind = 'movie' | 'show';
-export interface User { id: number; username: string; displayName: string; email: string | null; role: 'admin' | 'user'; disabled: boolean; hasPassword: boolean; hasApiKey: boolean }
+export interface User { id: number; username: string; displayName: string; email: string | null; role: 'admin' | 'user'; disabled: boolean; hasPassword: boolean; hasApiKey: boolean; country: string }
 export interface Title {
   id: number; kind: Kind; type: string; title: string; originalTitle: string | null; year: number | null; endYear: number | null; runtime: number | null; genres: string[];
   rating: number | null; votes: number; trend: number; watched: boolean; watchlist: boolean; dropped: boolean; myRating: number | null; library: 'available' | 'missing' | null;
@@ -86,4 +86,6 @@ export const code = (s: number, e: number) => `S${String(s).padStart(2, '0')}E${
 const names = (type: 'language' | 'region') => { const d = new Intl.DisplayNames(undefined, { type }); return (c: string) => { try { return d.of(c) ?? c; } catch { return c; } }; };
 export const languageName = names('language');
 export const countryName = names('region');
+/** 110 minutes as "1h 50m". */
+export const fmtLength = (min: number) => [min >= 60 && `${Math.floor(min / 60)}h`, (min % 60 || min < 60) && `${min % 60}m`].filter(Boolean).join(' ');
 export const bytes = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1e3)} kB`);

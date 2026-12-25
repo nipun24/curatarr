@@ -295,6 +295,12 @@ const migrations: string[] = [
   ALTER TABLE user_titles DROP COLUMN followed_at;
   DELETE FROM user_titles WHERE watchlisted_at IS NULL AND dropped_at IS NULL AND rating IS NULL;
   `,
+  `
+  -- Whose age ratings somebody wants to see. Empty means the American ones.
+  ALTER TABLE users ADD COLUMN country TEXT;
+  -- Details kept until now have no artwork, so they are read again when next needed. If that fails, they stay as they are.
+  UPDATE title_details SET fetched_at = min(fetched_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-8 days'));
+  `,
 ];
 
 export function openDb(file: string): Db {

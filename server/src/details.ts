@@ -11,7 +11,7 @@ import type { Title } from './titles.ts';
 interface Scores { tomatoes?: number; metacritic?: number }
 interface About {
   tagline: string | null; released: string | null; tmdbRating: number | null; tmdbVotes: number;
-  directors: string[]; creators: string[]; writers: string[]; companies: string[]; trailer: string | null;
+  directors: string[]; creators: string[]; writers: string[]; companies: string[]; trailer: string | null; backdrop: string | null;
   /** Age rating by country. */
   certificates: Record<string, string>;
   cast: { name: string; role: string | null; photo: string | null }[];
@@ -22,6 +22,7 @@ interface Details { about?: About; radarr?: Scores; plex?: Scores; jellyfin?: Sc
 const DAY = 86400_000, KEEP = 7 * DAY, RETRY = 15_000;
 const names = (xs: any[] | undefined, n = 3): string[] => [...new Set((xs ?? []).map((x) => x.name as string).filter(Boolean))].slice(0, n);
 export const PHOTO = /^[\w-]{5,80}\.(jpg|png)$/;
+const picture = (path?: string | null) => { const name = path?.replace(/^\//, ''); return name && PHOTO.test(name) ? name : null; };
 
 async function fromTmdb(t: Title): Promise<About | undefined> {
   // An ID that TMDB has not confirmed yet could belong to another title.
@@ -39,11 +40,8 @@ async function fromTmdb(t: Title): Promise<About | undefined> {
     directors: movie ? names(credits.crew?.filter((c: any) => c.job === 'Director')) : [], creators: names(r.created_by),
     writers: movie ? names(credits.crew?.filter((c: any) => ['Screenplay', 'Writer', 'Story'].includes(c.job))) : [],
     companies: names(movie ? r.production_companies : r.networks), certificates: certificates(r, movie),
-    trailer: (videos.find((v) => v.official) ?? videos[0])?.key ?? null,
-    cast: (credits.cast ?? []).slice(0, 15).map((c: any) => {
-      const photo = c.profile_path?.replace(/^\//, '');
-      return { name: c.name, role: (movie ? c.character : c.roles?.[0]?.character) || null, photo: photo && PHOTO.test(photo) ? photo : null };
-    }),
+    trailer: (videos.find((v) => v.official) ?? videos[0])?.key ?? null, backdrop: picture(r.backdrop_path),
+    cast: (credits.cast ?? []).slice(0, 15).map((c: any) => ({ name: c.name, role: (movie ? c.character : c.roles?.[0]?.character) || null, photo: picture(c.profile_path) })),
   };
 }
 

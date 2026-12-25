@@ -2,11 +2,11 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import './style.css';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, PanelLeftClose, PanelLeftOpen, Settings as Cog } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChartColumn, Check, Compass, Download, House, Library, ListFilter, LogOut, PanelLeftClose, PanelLeftOpen, Settings as Cog } from 'lucide-react';
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType } from 'react-router';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { api, client, post, type User } from './api.ts';
 import { Calendar } from './pages/Calendar.tsx';
 import { Home } from './pages/Home.tsx';
@@ -54,6 +54,14 @@ function useScrollMemory() {
   }, [key, pathname]);
 }
 
+/** On a phone, for the pages that the bar at the bottom does not open. An installed app has no other button for it. */
+function Back() {
+  const { pathname } = useLocation(), nav = useNavigate();
+  if (pathname === '/' || /^\/(discover|library|settings)(\/|$)|^\/lists\/?$/.test(pathname)) return null;
+  // Opened from a link or a bookmark, there is nothing to go back to.
+  return <button type="button" className="back" aria-label="Back" onClick={() => { if (history.state?.idx > 0) nav(-1); else nav(pathname.startsWith('/lists') ? '/lists' : '/', { replace: true }); }}><ArrowLeft size={20} /></button>;
+}
+
 function App() {
   const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<AuthState>('auth/state'), staleTime: 60_000 });
   const { pathname } = useLocation();
@@ -92,9 +100,10 @@ function App() {
       <Version className="wide" />
     </nav>
     <main>
+      <Back />
       <Routes>
         <Route path="/" element={<Home user={user} />} /><Route path="/calendar" element={<Calendar />} /><Route path="/statistics" element={<Statistics />} /><Route path="/discover" element={<Discover />} />
-        <Route path="/library/:tab?" element={<LibraryPage />} /><Route path="/title/:id" element={<TitlePage />} />
+        <Route path="/library/:tab?" element={<LibraryPage />} /><Route path="/title/:id" element={<TitlePage user={user} />} />
         <Route path="/lists" element={<Lists />} /><Route path="/lists/new" element={<EditList />} /><Route path="/lists/:id" element={<ListPage user={user} />} /><Route path="/lists/:id/edit" element={<EditList />} />
         <Route path="/import" element={<Import />} /><Route path="/settings/:tab?" element={<Settings user={user} onLeave={() => void leave()} />} /><Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

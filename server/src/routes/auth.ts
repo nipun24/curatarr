@@ -40,8 +40,9 @@ export default async function (app: FastifyInstance) {
     ...publicUser(req.user!), identities: all('SELECT issuer, created_at createdAt FROM identities WHERE user_id = ?', req.user!.id), ...suggestionState(req.user!.id),
   }));
   app.patch('/me', { preHandler: requireUser }, async (req) => {
-    const b = parse(z.object({ displayName: z.string().trim().min(1).max(60), suggestions: z.boolean() }).partial(), req.body);
+    const b = parse(z.object({ displayName: z.string().trim().min(1).max(60), suggestions: z.boolean(), country: z.string().regex(/^[A-Z]{2}$/) }).partial(), req.body);
     if (b.displayName !== undefined) run('UPDATE users SET display_name = ? WHERE id = ?', b.displayName, req.user!.id);
+    if (b.country !== undefined) run('UPDATE users SET country = ? WHERE id = ?', b.country, req.user!.id);
     if (b.suggestions !== undefined) setSuggestions(req.user!.id, b.suggestions);
     return { ok: true };
   });

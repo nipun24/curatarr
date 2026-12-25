@@ -1,5 +1,14 @@
 # Changes
 
+## 1.8.0
+
+- A title's page has its artwork behind the top, from TMDB.
+- Ratings are given with stars.
+- Phones have a back button on every page that the bar at the bottom does not open.
+- Trailer is one of the buttons beside Watchlist, on phones too.
+- Age ratings follow a country chosen in Settings, Profile, and are the same on every device. Until you choose one, they are American.
+- Running times read like 1h 50m.
+
 ## 1.7.1
 
 - Home no longer has a search bar of its own. Track, on every page, and the / key open the same search.

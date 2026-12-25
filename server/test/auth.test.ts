@@ -55,6 +55,14 @@ test('the last administrator cannot be removed', async () => {
   expect((await alice.del(`users/${id}`)).status).toBe(409);
 });
 
+test('the country for age ratings belongs to the account', async () => {
+  const country = async () => (await alice.get('auth/state')).json.user.country;
+  expect(await country()).toBe('US');
+  expect((await alice.call('PATCH', 'me', { country: 'India' })).status).toBe(400);
+  expect((await alice.call('PATCH', 'me', { country: 'IN' })).status).toBe(200);
+  expect(await country()).toBe('IN');
+});
+
 test('API keys work, and are stored only as a hash', async () => {
   const { key } = (await alice.post('me/api-key')).json;
   const c = t.client();

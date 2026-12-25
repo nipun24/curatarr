@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
-import { api, bytes, client, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
+import { api, bytes, client, countryName, del, fmtAgo, fmtDate, num, post, put, type User } from '../api.ts';
 import { useInstall } from '../install.ts';
 import { Check_, Confirm, Copy, Dialog, Field, Head, Load, say, sayError, Seg, useAct, usePageName, Version } from '../ui.tsx';
 
@@ -38,6 +38,13 @@ function Install() {
     <p className="soft">{{ ask: 'It opens like any other app, full screen and without the browser around it.', ios: 'In Safari, tap Share, then Add to Home Screen.', menu: 'Look for Install, or Add to Home Screen, in your browser’s menu.', https: 'This needs an https address. Yours starts with http.' }[app.how]}</p>
     {app.how === 'ask' && <div><button className="btn main" onClick={app.run}>Install</button></div>}</div>;
 }
+/** Kept with the account, so that a title has the same rating on every device. */
+function AgeRatings({ country }: { country: string }) {
+  const q = useQuery({ queryKey: ['age-ratings', 'movie', 'US'], queryFn: () => api<{ countries: string[] }>('age-ratings?kind=movie&country=US'), staleTime: 6e5 });
+  const save = useAct(async (c: string) => { await api('me', 'PATCH', { country: c }); await client.invalidateQueries({ queryKey: ['auth'] }); }, 'Saved');
+  const all = [...new Set([country, 'US', ...(q.data?.countries ?? [])])].map((c) => [c, countryName(c)] as const).sort((a, b) => a[1].localeCompare(b[1]));
+  return <div className="panel stack"><h2>Age ratings</h2><Field label="Country" hint="Titles without a rating there show the American one."><select value={country} disabled={save.isPending} onChange={(e) => save.mutate(e.target.value)}>{all.map(([c, name]) => <option key={c} value={c}>{name}</option>)}</select></Field></div>;
+}
 function ProfileForm({ m }: { m: any }) {
   const auth = useAuth();
   const [name, setName] = useState(m.displayName);
@@ -52,6 +59,7 @@ function ProfileForm({ m }: { m: any }) {
     <Form onSubmit={() => save.mutate()} busy={save.isPending}><h2>{m.username}</h2><Field label="Display name"><input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field></Form>
     <Install />
     <Appearance />
+    <AgeRatings country={m.country} />
     <div className="panel stack"><h2>Suggestions</h2><Check_ label="Suggest things to watch on Home" value={m.suggestions} onChange={(v) => suggest.mutate(v)} /><p className="small soft">Chosen from what you watch, on this server. If a TMDB key is set, TMDB is asked which titles go with your favourites. It sees those titles, but not your name, dates or ratings.</p>{m.rejected > 0 && <div><button className="btn" onClick={() => again.mutate()}>Allow the {num(m.rejected)} you turned down</button></div>}</div>
     {auth?.localLogin && <Form onSubmit={() => change.mutate()} busy={change.isPending} label={m.hasPassword ? 'Change password' : 'Set password'}><h2>Password</h2>{m.hasPassword && <Field label="Current password"><input type="password" required autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ current: e.target.value })} /></Field>}<Field label="New password" hint="At least 10 characters."><input type="password" required minLength={10} autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ password: e.target.value })} /></Field></Form>}
     {auth?.oidc && <div className="panel stack"><h2>{auth.oidc.name}</h2><p className="soft">{m.identities.length ? 'This account is linked. You can sign in either way.' : 'Link it to sign in to this account without a password.'}</p>{!m.identities.length && <div><a className="btn" href="/api/v1/auth/oidc/link">Link {auth.oidc.name}</a></div>}</div>}
