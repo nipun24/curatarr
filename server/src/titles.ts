@@ -136,7 +136,7 @@ function mergeTitle(d: Db, from: number, to: number) {
     }
     d.prepare('UPDATE titles SET poster_url = coalesce(poster_url, (SELECT poster_url FROM titles WHERE id = ?)), overview = coalesce(overview, (SELECT overview FROM titles WHERE id = ?)) WHERE id = ?').run(from, from, to);
     d.prepare('DELETE FROM titles WHERE id = ?').run(from);
-  })();
+  }).immediate();
 }
 
 /** Titles recorded from an import before the catalogue knew them are folded into their catalogue entry. */

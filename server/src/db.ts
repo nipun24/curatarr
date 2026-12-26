@@ -339,5 +339,12 @@ export function initDb(file = dbPath()) {
 export const now = () => new Date().toISOString();
 export const get = <T>(sql: string, ...p: unknown[]) => db.prepare(sql).get(...p) as T | undefined;
 export const all = <T>(sql: string, ...p: unknown[]) => db.prepare(sql).all(...p) as T[];
-export const run = (sql: string, ...p: unknown[]) => db.prepare(sql).run(...p);
-export const tx = <T>(fn: () => T): T => db.transaction(fn)();
+/** How many writes are waiting or under way here. The catalogue worker reads it, and holds back its next batch until there are none. */
+export const writers = new Int32Array(new SharedArrayBuffer(4));
+const writing = <T>(fn: () => T): T => {
+  Atomics.add(writers, 0, 1);
+  try { return fn(); } finally { Atomics.sub(writers, 0, 1); Atomics.notify(writers, 0); }
+};
+export const run = (sql: string, ...p: unknown[]) => writing(() => db.prepare(sql).run(...p));
+/** Takes the write lock at the start. A transaction that reads first cannot wait for the lock later: SQLite fails it at once if the catalogue worker wrote in between. */
+export const tx = <T>(fn: () => T): T => writing(() => db.transaction(fn).immediate());

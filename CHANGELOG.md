@@ -1,5 +1,12 @@
 # Changes
 
+## 1.8.1
+
+- Creating the first account no longer fails with "database is locked" while the catalogue is being built. The same goes for anything else saved meanwhile.
+- The page for the first account says that the catalogue is being built in the background, and asks you to wait while the account is created.
+- The first catalogue is ready sooner: it waits for 240 MB instead of 300 MB, and is built in about half the time. Home shows how much has been downloaded.
+- A download that is interrupted, also by a restart, goes on from where it stopped. Slow connections are no longer cut off after 30 minutes.
+
 ## 1.8.0
 
 - A title's page has its artwork behind the top, from TMDB.

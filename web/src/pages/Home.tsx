@@ -13,7 +13,7 @@ function CatalogNotice({ user }: { user: User }) {
   const j = jobs.data?.schedules.find((s: any) => s.type === 'catalog.refresh')?.last;
   const retry = useAct(() => post('jobs/catalog.refresh/run'));
   if (j?.status === 'failed') return <div className="notice err"><span className="grow">The catalogue could not be built. {j.error}</span><button className="btn" onClick={() => retry.mutate()}>Try again</button></div>;
-  return <div className="notice" role="status"><div className="grow stack" style={{ gap: 8 }}><div><b>Building your catalogue.</b> <span className="soft">About 300 MB is downloaded the first time, which takes a few minutes. You can import your history meanwhile.</span></div><div className="bar"><i style={{ width: `${(j?.progress ?? 0) * 100}%` }} /></div><span className="small soft">{j?.message ?? 'Starting'}</span></div></div>;
+  return <div className="notice" role="status"><div className="grow stack" style={{ gap: 8 }}><div><b>Building your catalogue.</b> <span className="soft">The first time, about 240 MB is downloaded and then sorted, which takes a few minutes. You can import your history meanwhile.</span></div><div className="bar"><i style={{ width: `${(j?.progress ?? 0) * 100}%` }} /></div><span className="small soft">{j?.message ?? 'Starting'}</span></div></div>;
 }
 
 function Next({ x }: { x: Under }) {

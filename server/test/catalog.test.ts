@@ -1,5 +1,8 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { expect, test } from 'vitest';
 import { boot, datasets, mock, seedCatalog, TITLES } from './helpers.ts';
 
@@ -87,4 +90,51 @@ test('episode numbers are available with no network', async () => {
   const { refreshShow } = await import('../src/metadata.ts');
   expect(await refreshShow(row('tt0903747'))).toBe('IMDb dataset');
   expect(t.get<any>('SELECT count(*) n FROM episodes WHERE title_id = ?', row('tt0903747').id).n).toBe(6);
+});
+
+test('a transaction that reads first waits for another writer instead of failing', async () => {
+  // Another thread holds the write lock when the transaction starts, and has changed the data by the time it gets it.
+  const w = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    const d = new (require('better-sqlite3'))(workerData);
+    d.exec("BEGIN IMMEDIATE; INSERT INTO settings VALUES ('other', '1')");
+    parentPort.postMessage('locked');
+    setTimeout(() => { d.exec('COMMIT'); d.close(); }, 300);
+  `, { eval: true, workerData: path.join(t.dir, 'curatarr.db') });
+  const ended = new Promise((r) => w.once('exit', r));
+  await new Promise((r) => w.once('message', r));
+  const seen = t.tx(() => {
+    const n = t.get<any>("SELECT count(*) n FROM settings WHERE key = 'other'").n;
+    t.run("INSERT INTO settings VALUES ('mine', '1')");
+    return n;
+  });
+  expect(seen).toBe(1);
+  await ended;
+  t.run("DELETE FROM settings WHERE key IN ('other', 'mine')");
+});
+
+test('an interrupted download goes on from where it stopped', async () => {
+  const files = datasets(), basics = files['title.basics.tsv.gz']!, half = Math.floor(basics.length / 2);
+  const asked: (string | undefined)[] = [];
+  const s = http.createServer((req, res) => {
+    const body = files[req.url!.slice(1)]!;
+    if (body !== basics) { res.writeHead(200, { 'content-length': body.length }).end(body); return; }
+    asked.push(req.headers.range);
+    if (req.headers.range && req.headers['if-range'] === '"v1"') {
+      const from = Number(/\d+/.exec(req.headers.range)![0]);
+      res.writeHead(206, { 'content-length': body.length - from, etag: '"v1"' }).end(body.subarray(from));
+      return;
+    }
+    res.writeHead(200, { 'content-length': body.length, etag: '"v1"' });
+    res.write(body.subarray(0, half), () => setTimeout(() => res.destroy(), 50));
+  });
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  try {
+    const dir = path.join(t.dir, 'resume'); fs.mkdirSync(dir);
+    const r = await refreshCatalog(t.db, { cacheDir: dir, datasetUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, minVotes: 10 });
+    expect(r.warnings).toEqual([]);
+    expect(asked).toEqual([undefined, `bytes=${half}-`]);
+    expect(fs.readFileSync(path.join(dir, 'title.basics.tsv.gz')).equals(basics)).toBe(true);
+    expect(fs.readdirSync(dir).sort()).toEqual(['title.basics.tsv.gz', 'title.episode.tsv.gz', 'title.ratings.tsv.gz']);
+  } finally { s.closeAllConnections(); s.close(); }
 });
