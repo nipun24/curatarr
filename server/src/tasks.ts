@@ -8,6 +8,7 @@ import { syncJellyfin, syncJellyfinLibrary } from './jellyfin.ts';
 import { defineJob, enqueue } from './jobs.ts';
 import { refreshAll } from './lists.ts';
 import { refreshTracked } from './metadata.ts';
+import { tidyPictures } from './pictures.ts';
 import { syncPlex, syncPlexLibrary } from './plex.ts';
 import { getSettings } from './settings.ts';
 import { hasTmdb, matchTitles } from './sources.ts';
@@ -30,6 +31,7 @@ export function registerJobs() {
   defineJob('shows.refresh', { label: 'Update episodes', everyMinutes: 6 * 60, handler: (_p, c) => refreshTracked(c.progress) });
   defineJob('suggestions', { label: 'Choose suggestions', everyMinutes: 24 * 60, enabled: catalogReady, handler: async (_p, c) => { const r = await suggestAll(c); enqueue('ahead'); return r; } });
   defineJob('ahead', { label: 'Fetch posters and details ahead', everyMinutes: 6 * 60, enabled: catalogReady, handler: (_p, c) => getAhead(c) });
+  defineJob('pictures', { label: 'Delete old pictures', everyMinutes: 24 * 60, handler: async () => tidyPictures() });
   defineJob('backup', { label: 'Back up', everyMinutes: 24 * 60, handler: async () => { tidyImports(); return createBackup(); } });
 
   defineJob('import.read', { label: 'Read an import', handler: readJob });

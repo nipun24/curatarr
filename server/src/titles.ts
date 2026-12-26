@@ -50,11 +50,6 @@ function byName(kind: Kind, name: string, year?: number | null, before?: number)
   const same = rows.filter((r) => plain(r.title) === plain(name));
   return { row: same[0] ?? rows[0]!, sure: sure && (!same.length || same[0] === rows[0]), dated: !!y };
 }
-/** Matches on name, and year when known. Ambiguous names without a year need one clear favourite. */
-export function findByName(kind: Kind, name: string, year?: number | null): Title | undefined {
-  const hit = byName(kind, name, year);
-  return hit && (hit.dated || hit.sure) ? hit.row : undefined;
-}
 
 export interface TitleInput { kind: Kind; ids: Ids; title?: string | null; year?: number | null; poster?: string | null; overview?: string | null; runtime?: number | null;
   /** The latest year it can be from, such as the year it was watched. */

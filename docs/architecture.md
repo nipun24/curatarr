@@ -9,6 +9,7 @@ A Fastify server serves a JSON API and a React interface from one process, with 
 | Matching, merging and search | `titles.ts` |
 | TMDB and TVDB, and ID matching | `sources.ts` |
 | Episodes, summaries and posters | `metadata.ts` |
+| Local copies of pictures, their limit and age | `pictures.ts` |
 | Cast, crew and scores of one title | `details.ts` |
 | Links to Rotten Tomatoes and Metacritic | `pages.ts` |
 | Keywords, people, studios and age ratings for filters | `facts.ts` |

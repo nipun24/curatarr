@@ -66,7 +66,7 @@ docker run -d --name curatarr --restart unless-stopped -p 8484:8484 -e PUID=1000
 
 ### First start
 
-Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 300 MB and builds its catalogue, which takes a few minutes. You can create the administrator meanwhile. Allow 2.5 GB of disk space and 1 GB of memory.
+Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 300 MB and builds its catalogue, which takes a few minutes. You can create the administrator meanwhile. Allow 3 GB of disk space and 1 GB of memory.
 
 Then add your TMDB and TVDB keys under Settings, Services.
 
@@ -123,7 +123,7 @@ The catalogue, search, lists and history all live in your own database. These so
 
 Without keys, Curatarr still runs. It starts with an ID map that ships with the app, made from Wikidata's public data, but titles released later get no TMDB or TVDB ID, language or country until you add a TMDB key.
 
-Posters are stored locally once fetched. Linked lists keep their last good contents when the source fails or suddenly returns nothing.
+Pictures are stored locally once fetched. They take up 1 GB at most, which you can change under Settings, System; those unseen for longest go first. A picture older than 150 days is replaced the next time somebody looks at it, and deleted if nobody does. Linked lists keep their last good contents when the source fails or suddenly returns nothing.
 
 The IMDb datasets are [licensed for personal and non-commercial use](https://developer.imdb.com/non-commercial-datasets/).
 

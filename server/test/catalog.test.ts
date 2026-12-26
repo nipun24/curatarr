@@ -46,14 +46,15 @@ test('search ignores accents, finds original titles, and respects a year', () =>
 });
 
 test('name matching needs a year when several titles share the name', () => {
-  expect(titles.findByName('movie', 'Dune', 1984)!.imdb_id).toBe('tt0087182');
-  expect(titles.findByName('show', 'The Office (2001)')!.imdb_id).toBe('tt0290978');
-  expect(titles.findByName('movie', 'Dune')).toBeUndefined();
-  expect(titles.findByName('movie', 'Dune', 1950)).toBeUndefined();
+  const named = (kind: 'movie' | 'show', title: string, year?: number) => titles.matchTitle({ kind, ids: {}, title, year }).row;
+  expect(named('movie', 'Dune', 1984)!.imdb_id).toBe('tt0087182');
+  expect(named('show', 'The Office (2001)')!.imdb_id).toBe('tt0290978');
+  expect(named('movie', 'Dune')).toBeUndefined();
+  expect(named('movie', 'Dune', 1950)).toBeUndefined();
   const add = (title: string, votes: number) => Number(t.run("INSERT INTO titles (kind, type, title, norm, year, votes) VALUES ('show', 'tvSeries', ?, ?, 2020, ?)", title, titles.norm(title), votes).lastInsertRowid);
   const ids = [add('What If...?', 900), add('What/If', 100)];
   expect(titles.matchTitle({ kind: 'show', ids: {}, title: 'WHAT / IF', guess: true })).toMatchObject({ how: 'guess', row: { title: 'What/If' } });
-  expect(titles.findByName('show', 'what if')!.title).toBe('What If...?');
+  expect(named('show', 'what if')!.title).toBe('What If...?');
   for (const x of ids) t.run('DELETE FROM titles WHERE id = ?', x);
 });
 

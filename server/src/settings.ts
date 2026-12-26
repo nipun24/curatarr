@@ -15,6 +15,8 @@ export interface Settings {
   tvdb: { apiKey: string; pin: string };
   trakt: { clientId: string; clientSecret: string };
   backups: { keep: number };
+  /** In thousands of megabytes. Null: never make room. */
+  pictures: { limitGb: number | null };
 }
 
 const defaults: Settings = {
@@ -25,6 +27,7 @@ const defaults: Settings = {
   tvdb: { apiKey: '', pin: '' },
   trakt: { clientId: '', clientSecret: '' },
   backups: { keep: 7 },
+  pictures: { limitGb: 1 },
 };
 
 /** Values are encrypted at rest because most groups hold a credential. */

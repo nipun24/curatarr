@@ -1,11 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { call, instances, lookup, rememberLookup } from './arr.ts';
 import { offlineEpisodes } from './catalog/refresh.ts';
 import { config, dirs } from './config.ts';
 import { all, get, now, run, tx } from './db.ts';
 import { errText, log } from './log.ts';
-import { HttpError, json, request } from './net.ts';
+import { HttpError, json } from './net.ts';
+import { findPicture, limited, savePicture } from './pictures.ts';
 import { describe, hasTmdb, hasTvdb, tmdb, tmdbPoster, tvdbShow } from './sources.ts';
 import type { Title } from './titles.ts';
 
@@ -173,46 +172,25 @@ export async function refreshTracked(progress: (m: string, f?: number) => void) 
   return { refreshed: rows.length - failed, failed };
 }
 
-const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-let slots = 12;
-const waiting: (() => void)[] = [];
-async function limited<T>(fn: () => Promise<T>): Promise<T> {
-  if (slots > 0) slots--; else await new Promise<void>((r) => waiting.push(r));
-  try { return await fn(); } finally { const next = waiting.shift(); if (next) next(); else slots++; }
-}
-const posterFile = (id: number) => Object.values(TYPES).map((x) => path.join(dirs().images, `${id}.${x}`)).find((f) => fs.existsSync(f));
-
-async function savePicture(url: string, base: string): Promise<string> {
-  const res = await request(url, { timeout: 15_000, retries: 1 });
-  const ext = TYPES[(res.headers.get('content-type') ?? '').split(';')[0]!];
-  if (!res.ok || !ext) throw new Error(`picture answered ${res.status}`);
-  const body = Buffer.from(await res.arrayBuffer());
-  if (body.length > 15 * 1024 * 1024) throw new Error('picture is too large');
-  const file = `${base}.${ext}`;
-  fs.writeFileSync(`${file}.part`, body);
-  fs.renameSync(`${file}.part`, file);
-  return file;
-}
-
-const photos = new Map<string, Promise<string | undefined>>();
 const SIZES = { cast: 'w185', backdrop: 'w1280' };
-/** A cast photo or a title's artwork, kept locally like the posters, so browsers never contact TMDB. `name` must already be checked. */
+const photos = new Map<string, Promise<string | undefined>>();
+/** A cast photo or a title's artwork, kept locally like the posters. `name` must already be checked. */
 export function tmdbPicture(kind: keyof typeof SIZES, name: string): Promise<string | undefined> {
-  const dir = path.join(dirs().images, kind), base = path.join(dir, name.replace(/\.\w+$/, ''));
-  const have = Object.values(TYPES).map((x) => `${base}.${x}`).find((f) => fs.existsSync(f));
+  const key = `${kind}/${name.replace(/\.\w+$/, '')}`, url = `https://image.tmdb.org/t/p/${SIZES[kind]}/${name}`;
+  const have = findPicture(key, url);
   if (have) return Promise.resolve(have);
-  let p = photos.get(name);
+  let p = photos.get(key);
   if (!p) {
-    fs.mkdirSync(dir, { recursive: true });
-    p = limited(() => savePicture(`https://image.tmdb.org/t/p/${SIZES[kind]}/${name}`, base)).catch((e) => { log.debug('No picture', { name, error: errText(e) }); return undefined; }).finally(() => photos.delete(name));
-    photos.set(name, p);
+    p = limited(() => savePicture(key, url)).catch((e) => { log.debug('No picture', { name, error: errText(e) }); return undefined; }).finally(() => photos.delete(key));
+    photos.set(key, p);
   }
   return p;
 }
 
+const posterUrl = (url: string) => url.replace('/t/p/original/', '/t/p/w500/');
 /** Returns a local poster file, fetching it the first time it is needed. */
 export async function poster(t: Title): Promise<string | undefined> {
-  const have = posterFile(t.id);
+  const have = findPicture(String(t.id), t.poster_url && posterUrl(t.poster_url));
   if (have) return have;
   if (!t.poster_url && t.poster_checked_at && Date.now() - Date.parse(t.poster_checked_at) < 7 * 86400_000) return undefined;
   if (!t.poster_url && t.kind === 'movie' && !canDescribeMovies()) return undefined;
@@ -224,7 +202,7 @@ export async function poster(t: Title): Promise<string | undefined> {
         url = get<Title>('SELECT * FROM titles WHERE id = ?', t.id)?.poster_url ?? null;
       }
       if (!url) return undefined;
-      return await savePicture(url.replace('/t/p/original/', '/t/p/w500/'), path.join(dirs().images, String(t.id)));
+      return await savePicture(String(t.id), posterUrl(url));
     } catch (e) {
       log.debug('No poster', { title: t.title, error: errText(e) });
       return undefined;

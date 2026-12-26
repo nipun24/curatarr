@@ -5,6 +5,7 @@
 - Up next shows each show's artwork, with the next episode and a button to mark it watched. On a phone you swipe through the shows, and suggestions start higher up.
 - Progress looks the same everywhere: one plain bar, instead of ticks or blocks that changed with the number of episodes. Up next shows how far you are through the season.
 - Undo after marking an episode watched in Up next works again. It was applied to the episode after it.
+- Pictures no longer pile up. They take up 1 GB at most, and those unseen for longest make room for new ones. Choose another size, or none, under Settings, System. Pictures older than 150 days are replaced when somebody looks at them, and deleted if nobody does.
 
 ## 1.8.1
 

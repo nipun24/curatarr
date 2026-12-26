@@ -17,6 +17,7 @@ import { errText } from '../log.ts';
 import { discover } from '../oidc.ts';
 import { rereadJellyfin, syncJellyfinAccounts, testJellyfin } from '../jellyfin.ts';
 import { dismissMissed, missedPlays, type MediaServer } from '../missed.ts';
+import { pictureUse, reopenPictures } from '../pictures.ts';
 import { checkPin, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.ts';
 import { applyRestore, cancelRestore, checkBackup } from '../restore.ts';
 import { getSettings, saveSettings } from '../settings.ts';
@@ -86,7 +87,7 @@ export default async function (app: FastifyInstance) {
   });
   app.get('/system', admin, async () => ({
     version: config.version, dataDir: config.dataDir, titles: get<{ n: number }>('SELECT count(*) n FROM titles')!.n, users: get<{ n: number }>('SELECT count(*) n FROM users')!.n,
-    databaseBytes: fs.statSync(path.join(config.dataDir, 'curatarr.db')).size, backups: listBackups(),
+    databaseBytes: fs.statSync(path.join(config.dataDir, 'curatarr.db')).size, backups: listBackups(), pictures: pictureUse(),
   }));
   // Restoring takes two steps: look inside a backup, then replace everything with it.
   app.post('/restore/check', admin, async (req) => {
@@ -106,7 +107,7 @@ export default async function (app: FastifyInstance) {
   // ---- Settings ----
   app.get('/settings', admin, async (req) => ({
     oidc: { ...mask(getSettings('oidc'), 'clientSecret'), fromEnvironment: Object.entries(config.oidc).filter(([, v]) => v !== undefined).map(([k]) => k), redirectUri: `${config.publicUrl ?? `${req.protocol}://${req.host}`}/api/v1/auth/oidc/callback` },
-    tmdb: mask(getSettings('tmdb'), 'apiKey'), tvdb: mask(getSettings('tvdb'), 'apiKey', 'pin'), trakt: mask(getSettings('trakt'), 'clientSecret'), backups: getSettings('backups'),
+    tmdb: mask(getSettings('tmdb'), 'apiKey'), tvdb: mask(getSettings('tvdb'), 'apiKey', 'pin'), trakt: mask(getSettings('trakt'), 'clientSecret'), backups: getSettings('backups'), pictures: getSettings('pictures'),
   }));
   const Text = z.string().trim().max(1000);
   app.put('/settings/oidc', admin, async (req) => {
@@ -147,6 +148,11 @@ export default async function (app: FastifyInstance) {
     return { ok: true };
   });
   app.put('/settings/backups', admin, async (req) => { saveSettings('backups', parse(z.object({ keep: z.number().int().min(1).max(365) }), req.body)); return { ok: true }; });
+  app.put('/settings/pictures', admin, async (req) => {
+    saveSettings('pictures', parse(z.object({ limitGb: z.number().min(0.5, 'Use at least 0.5 GB').max(10_000).nullable() }), req.body));
+    reopenPictures();
+    return pictureUse();
+  });
 
   // ---- Sonarr and Radarr ----
   const view = (i: Instance) => ({

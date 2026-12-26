@@ -12,6 +12,7 @@ import { detailsBusy } from './details.ts';
 import { resumeJobs, stopJobs } from './jobs.ts';
 import { errText, log } from './log.ts';
 import { lookupsBusy } from './metadata.ts';
+import { reopenPictures } from './pictures.ts';
 
 const staged = () => path.join(config.dataDir, 'restore.db');
 const previous = () => `${dbPath()}.old`;
@@ -130,6 +131,7 @@ export async function applyRestore(id: string, waitMs = 30_000): Promise<{ backu
     drop(previous());
     // Posters are filed under title numbers, which mean something else in another database.
     for (const f of fs.readdirSync(dirs().images)) if (/^\d+\.\w+$/.test(f)) fs.rmSync(path.join(dirs().images, f), { force: true });
+    reopenPictures();
     log.info('A backup was restored', { earlierData: backup });
     return { backup };
   } finally {

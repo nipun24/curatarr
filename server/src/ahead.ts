@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import { dirs } from './config.ts';
 import { all } from './db.ts';
 import { details } from './details.ts';
 import { ageRatings, facets } from './facts.ts';
@@ -7,6 +5,7 @@ import type { JobContext } from './jobs.ts';
 import { errText, log } from './log.ts';
 import { poster, refreshShowOnce } from './metadata.ts';
 import { BATCH, findPages, withoutPages } from './pages.ts';
+import { hasPicture, roomAhead } from './pictures.ts';
 import { hasTmdb } from './sources.ts';
 import type { Title } from './titles.ts';
 
@@ -55,13 +54,12 @@ export async function getAhead(c: JobContext) {
     c.progress(`Read ${++titles} of ${open.length} titles`, (titles / open.length) * 0.3);
   }
   failed = 0;
-  const have = new Set(fs.readdirSync(dirs().images).map((f) => Number(f.split('.')[0])));
   const top = (by: string) => all<{ id: number }>(`SELECT id FROM titles WHERE kind = 'movie' ORDER BY ${by} DESC LIMIT ?`, POSTERS / 4).concat(all(`SELECT id FROM titles WHERE kind = 'show' ORDER BY ${by} DESC LIMIT ?`, POSTERS / 4));
-  const want = [...new Set([...all<{ id: number }>(`SELECT title_id id FROM (${CLOSE})`, month()), ...top('trend'), ...top('votes')].map((x) => x.id))].slice(0, POSTERS).filter((id) => !have.has(id));
+  const want = [...new Set([...all<{ id: number }>(`SELECT title_id id FROM (${CLOSE})`, month()), ...top('trend'), ...top('votes')].map((x) => x.id))].slice(0, POSTERS).filter((id) => !hasPicture(String(id)));
   const total = want.length;
   // A few at a time, which leaves most of the room for somebody looking at a page.
   await Promise.all(Array.from({ length: 3 }, async () => {
-    for (let id = want.shift(); id !== undefined && !c.stopping() && failed < GIVE_UP * 3; id = want.shift()) {
+    for (let id = want.shift(); id !== undefined && !c.stopping() && failed < GIVE_UP * 3 && roomAhead(); id = want.shift()) {
       const [t] = all<Title>('SELECT * FROM titles WHERE id = ? AND poster_url IS NOT NULL', id);
       if (t) { if (await poster(t)) { posters++; failed = 0; } else failed++; }
       c.progress(`Fetched ${posters.toLocaleString('en')} posters`, 0.3 + 0.7 * (1 - want.length / total));
