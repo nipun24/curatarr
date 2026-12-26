@@ -3,7 +3,7 @@ import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, MoreHorizon
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, fmtLength, languageName, num, post, put, del, type Episode, type Title, type User } from '../api.ts';
-import { Bone, Bones, Card, Confirm, Dialog, Empty, Field, Load, Poster, say, Seg, Stars, Strip, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
+import { Bone, Bones, Card, Confirm, Dialog, Empty, Field, Load, Poster, Progress, say, Seg, Stars, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
 
 export function TitlePage({ user }: { user: User }) {
   const { id } = useParams();
@@ -11,7 +11,7 @@ export function TitlePage({ user }: { user: User }) {
   return <Load q={q} wait={<TitleBones />}>{(t) => <Detail key={t.id} t={t} country={user.country} />}</Load>;
 }
 const seasonsOf = (eps: Episode[]) => [...Map.groupBy(eps, (e) => e.season)].sort(([a], [b]) => (a || 999) - (b || 999));
-const mark = (e: Episode) => (e.watchedAt ? 'w' : e.aired ? 'a' : 'u');
+const progress = (eps: Episode[]) => ({ watched: eps.filter((e) => e.watchedAt).length, aired: eps.filter((e) => e.aired || e.watchedAt).length });
 
 function Detail({ t, country }: { t: any; country: string }) {
   usePageName(t.year ? `${t.title} (${t.year})` : t.title);
@@ -163,13 +163,13 @@ function Seasons({ eps }: { eps: Episode[] }) {
   const undo = useAct((ids: number[]) => post('episodes/unwatch', { ids }));
   const seasons = seasonsOf(eps);
   const current = seasons.find(([n, es]) => n > 0 && es.some((e) => e.aired && !e.watchedAt))?.[0];
-  const all = eps.filter((e) => e.season > 0);
+  const all = progress(eps.filter((e) => e.season > 0));
   const busy = watch.isPending || undo.isPending;
   return <>
-    <div style={{ marginBottom: 18 }}><Strip seasons={seasons.filter(([n]) => n > 0).map(([, es]) => es.map(mark).join(''))} /><p className="small soft num" style={{ marginTop: 8 }}>{all.filter((e) => e.watchedAt).length} watched of {all.filter((e) => e.aired).length} aired</p></div>
+    {all.aired > 0 && <div style={{ marginBottom: 18 }}><Progress {...all} /><p className="small soft num" style={{ marginTop: 8 }}>{all.watched} of {all.aired} watched</p></div>}
     {seasons.map(([n, es]) => {
-      const todo = es.filter((e) => e.aired && !e.watchedAt).map((e) => e.id);
-      return <details key={n} className="season" open={n === current}><summary><h3 className="num" style={{ width: 84 }}>{n ? `Season ${n}` : 'Specials'}</h3><Strip seasons={[es.map(mark).join('')]} /><span className="small soft num" style={{ marginLeft: 'auto' }}>{es.filter((e) => e.watchedAt).length}/{es.length}</span></summary>
+      const todo = es.filter((e) => e.aired && !e.watchedAt).map((e) => e.id), p = progress(es);
+      return <details key={n} className="season" open={n === current}><summary><h3 className="num" style={{ width: 84 }}>{n ? `Season ${n}` : 'Specials'}</h3>{p.aired > 0 && <Progress {...p} />}<span className="small soft num" style={{ marginLeft: 'auto' }}>{p.aired ? `${p.watched} of ${p.aired}` : 'Not aired yet'}</span></summary>
         <ol>{todo.length > 0 && <li style={{ display: 'block' }}><button className="btn quiet" disabled={busy} onClick={() => watch.mutate(todo)}><Check size={16} />Mark {todo.length === es.length ? 'the season' : `the ${todo.length} left`} as watched</button></li>}
           {es.map((e) => <li key={e.id}><button className={`tick ${e.watchedAt ? 'on' : ''}`} disabled={busy || (!e.aired && !e.watchedAt)} aria-pressed={!!e.watchedAt} aria-label={`${code(e.season, e.number)} watched`} onClick={() => (e.watchedAt ? undo : watch).mutate([e.id])}><Check size={16} strokeWidth={3.5} /></button><span className="soft num">{e.number}</span><span title={e.overview ?? undefined}>{e.name ?? `Episode ${e.number}`}</span><span className="small soft num when">{e.watchedAt ? `Watched ${fmtDate(e.watchedAt)}` : e.airDate ? `${e.aired ? '' : 'Airs '}${fmtDate(e.airDate)}` : e.aired ? '' : 'No date yet'}</span></li>)}</ol></details>;
     })}

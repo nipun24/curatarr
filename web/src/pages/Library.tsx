@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Link, NavLink, useParams } from 'react-router';
 import { api, code, fmtDay, num, type Title } from '../api.ts';
-import { Empty, Grid, Head, Load, Poster, Seg, useKept, usePageName, useRemovePlays } from '../ui.tsx';
+import { Empty, Grid, Head, Load, Poster, Progress, Seg, useKept, usePageName, useRemovePlays } from '../ui.tsx';
 
 type Show = Title & { aired: number; watchedCount: number; state: 'watching' | 'caught-up' | 'finished' | 'dropped' };
 const TABS = [['shows', 'Shows'], ['movies', 'Movies'], ['watchlist', 'Watchlist'], ['history', 'History']] as const;
@@ -23,7 +23,7 @@ function Shows() {
     const count = (s: string) => d.filter((x) => x.state === s).length;
     const hit = d.filter((x) => f === 'all' || x.state === f);
     return <div className="stack" style={{ gap: 22 }}><div><Seg label="Progress" value={f} onChange={(v) => { setF(v); setN(90); }} options={[['all', `All ${d.length}`], ['watching', `Watching ${count('watching')}`], ['caught-up', `Caught up ${count('caught-up')}`], ['finished', `Finished ${count('finished')}`], ['dropped', `Dropped ${count('dropped')}`]]} /></div>
-      <Grid items={hit.slice(0, n)} extra={(t) => { const s = t as Show; return <div className="small soft num">{s.watchedCount} of {s.aired} episodes<div className="bar" style={{ marginTop: 4 }}><i style={{ width: `${s.aired ? (s.watchedCount / s.aired) * 100 : 0}%` }} /></div></div>; }} />
+      <Grid items={hit.slice(0, n)} extra={(t) => { const s = t as Show; return <div className="small soft num">{s.watchedCount} of {s.aired} episodes<div style={{ marginTop: 4 }}><Progress watched={s.watchedCount} aired={s.aired} /></div></div>; }} />
       {hit.length > n && <div className="more"><button className="btn" onClick={() => setN(n + 120)}>Show more</button></div>}</div>;
   }}</Load>;
 }

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bookmark, Check, CircleHelp, HardDrive, MoreHorizontal, Star, X } from 'lucide-react';
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigationType } from 'react-router';
 import { api, code, compact, del, num, post, put, refresh, type List, type Title } from './api.ts';
 
@@ -137,35 +137,11 @@ export function Card({ t, extra, why, offer }: { t: Title; extra?: ReactNode; wh
 }
 export const Grid = ({ items, extra, why }: { items: Title[]; extra?: (t: Title) => ReactNode; why?: (t: Title) => void }) => <div className="grid">{items.map((t) => <Card key={t.id} t={t} extra={extra?.(t)} why={why} />)}</div>;
 
-/**
- * A show at a glance, one letter per episode: w watched, a aired, u upcoming. Each episode is a tick while there is room to tell
- * them apart. Beyond that, each season is a bar filled by the share watched, and beyond that the whole show is one bar.
- */
-export function Strip({ seasons }: { seasons: string[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    const measure = () => setWidth(el.clientWidth);
-    measure();
-    const o = new ResizeObserver(measure);
-    o.observe(el);
-    return () => o.disconnect();
-  }, []);
-  const total = seasons.join(''), n = seasons.length;
-  const count = (s: string) => { const watched = s.split('w').length - 1, aired = watched + s.split('a').length - 1; return { watched, aired }; };
-  const { watched, aired } = count(total);
-  const ticks = (width - 5 * (n - 1)) / total.length >= 4, bySeason = (width - 3 * (n - 1)) / n >= 7;
-  return <div ref={ref} className={`strip ${ticks ? '' : 'dense'}`} role="img" aria-label={`${watched} of ${aired} aired episodes watched`}>
-    {width > 0 && (ticks
-      ? seasons.map((s, i) => <span key={i} style={{ '--n': s.length } as CSSProperties}>{[...s].map((c, j) => <i key={j} className={c} />)}</span>)
-      : (bySeason ? seasons : [total]).map((s, i) => {
-        const c = count(s);
-        // A started season never looks empty, and an unfinished one never looks full.
-        const fill = !c.watched ? '0' : c.watched === c.aired ? '100%' : `clamp(2px, ${(c.watched / c.aired) * 100}%, calc(100% - 2px))`;
-        return <span key={i} className={c.aired ? '' : 'u'} style={{ '--n': s.length } as CSSProperties} title={`${bySeason && n > 1 ? `Season ${i + 1}: ` : ''}${c.aired ? `${c.watched} of ${c.aired} watched` : 'not aired yet'}`}><b style={{ width: fill }} /></span>;
-      }))}
-  </div>;
+/** Part of what has aired is watched. The same bar for a season and for a whole show. */
+export function Progress({ watched, aired }: { watched: number; aired: number }) {
+  // Something started never looks empty, and something unfinished never looks full.
+  const width = !watched ? 0 : watched >= aired ? '100%' : `clamp(4px, ${(watched / aired) * 100}%, calc(100% - 4px))`;
+  return <div className="bar" role="img" aria-label={`${watched} of ${aired} watched`}><i style={{ width }} /></div>;
 }
 
 declare const __VERSION__: string;

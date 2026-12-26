@@ -59,6 +59,13 @@ function plexScores(m: any): Scores {
   return { tomatoes: percent(Number(list.find((x) => x.type === 'critic' && x.image?.startsWith('rottentomatoes:') && x.value)?.value) * 10) };
 }
 
+/** A title's artwork, as far as it is known. If nobody has read this title yet, that starts now, and the artwork is there next time. */
+export function backdrop(t: Title): string | null {
+  const have = get<{ name: string | null }>("SELECT json_extract(data, '$.about.backdrop') name FROM title_details WHERE title_id = ?", t.id);
+  if (!have && hasTmdb()) void details(t).catch((e) => log.debug('No artwork', { title: t.title, error: errText(e) }));
+  return have?.name ?? null;
+}
+
 const inflight = new Map<number, Promise<void>>();
 export const detailsBusy = () => inflight.size > 0;
 

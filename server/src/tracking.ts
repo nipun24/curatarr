@@ -99,18 +99,10 @@ export const publicEpisode = (e: Episode) => ({
   airDate: e.air_date?.startsWith('9999') ? null : e.air_date, aired: !e.air_date || e.air_date <= now(),
 });
 
-/** One entry per episode in order: watched, aired or upcoming. Drawn as the season strip. */
-export const episodeStrip = (userId: number, titleId: number) => {
-  const rows = all<{ season: number; aired: number; watched: number }>(
-    `SELECT e.season, ${AIRED} aired, EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.title_id = e.title_id AND p.episode_id = e.id) watched FROM episodes e WHERE e.title_id = ? AND e.season > 0 ORDER BY e.season, e.number`, userId, titleId);
-  const seasons: string[] = [];
-  let cur = -1;
-  for (const r of rows) {
-    if (r.season !== cur) { seasons.push(''); cur = r.season; }
-    seasons[seasons.length - 1] += r.watched ? 'w' : r.aired ? 'a' : 'u';
-  }
-  return seasons;
-};
+/** How far somebody is through one season, of what has aired. */
+export const seasonProgress = (userId: number, titleId: number, season: number) => get<{ aired: number; watched: number }>(
+  `SELECT count(*) aired, count(CASE WHEN EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.title_id = e.title_id AND p.episode_id = e.id) THEN 1 END) watched
+   FROM episodes e WHERE e.title_id = ? AND e.season = ? AND ${AIRED}`, userId, titleId, season)!;
 
 /** Episodes from yesterday to `days` days ahead (a day either side, for time zones), of shows somebody watches or plans to watch, and has not dropped. */
 export function upcoming(userId: number, days: number) {

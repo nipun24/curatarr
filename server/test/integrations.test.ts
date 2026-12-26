@@ -358,7 +358,13 @@ test('tracking: progress, next episode, undo', async () => {
   const { storeShow } = await import('../src/metadata.ts');
   storeShow(t.get<any>('SELECT * FROM titles WHERE id = ?', bb), { source: 'test', status: 'Running', episodes: [1, 2, 3, 4].map((n) => ({ season: 1, number: n, name: `E${n}`, airDate: n === 4 ? '2999-01-01T00:00:00Z' : `2020-01-0${n}T00:00:00Z` })) });
   let home = (await c.get('home')).json;
-  expect(home.next[0]).toMatchObject({ aired: 3, watched: 2, strip: ['wwau'], episode: { number: 3 } });
+  expect(home.next[0]).toMatchObject({ season: { aired: 3, watched: 2 }, backdrop: null, episode: { number: 3 } });
+  // Home starts reading a title nobody opened, so let that finish first.
+  const { detailsBusy } = await import('../src/details.ts');
+  while (detailsBusy()) await new Promise((r) => setTimeout(r, 20));
+  t.run("INSERT OR REPLACE INTO title_details VALUES (?, ?, '', ?)", bb, JSON.stringify({ about: { backdrop: 'art12.jpg' } }), new Date().toISOString());
+  expect((await c.get('home')).json.next[0].backdrop).toBe('art12.jpg');
+  t.run('DELETE FROM title_details WHERE title_id = ?', bb);
   const eps = (await c.get(`titles/${bb}`)).json.episodes;
   await c.post('episodes/watch', { ids: [eps[2].id], watchedAt: 'aired' });
   expect((await c.get('library/shows')).json[0]).toMatchObject({ state: 'caught-up', watchedCount: 3 });

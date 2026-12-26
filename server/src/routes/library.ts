@@ -8,7 +8,7 @@ import { all, get, now, tx } from '../db.ts';
 import { ageRatings, facets, searchTags, TAG_TYPES } from '../facts.ts';
 import { checkReferences, countMatches, evaluate, Rules } from '../lists.ts';
 import { getTitle } from '../lookup.ts';
-import { details, PHOTO } from '../details.ts';
+import { backdrop, details, PHOTO } from '../details.ts';
 import { canDescribeMovies, tmdbPicture, poster, refreshMovie, refreshMovieOnce, refreshShowOnce, refreshState } from '../metadata.ts';
 import { jellyfinLink } from '../jellyfin.ts';
 import { pagesOf } from '../pages.ts';
@@ -146,7 +146,7 @@ export default async function (app: FastifyInstance) {
       ['show', suggested(uid, 'show', SIZE.show)], ['movie', suggested(uid, 'movie', SIZE.movie)], ['seen', maybeSeen(uid, SIZE.seen).map((t) => ({ ...t, reason: 'Seen it? Track it' }))],
     ];
     return {
-      next: current.map((s) => ({ title: decorate(uid, [getTitle(s.title_id)])[0], episode: track.publicEpisode(s.episode), strip: track.episodeStrip(uid, s.title_id), aired: s.aired, watched: s.watched })),
+      next: current.map((s) => { const t = getTitle(s.title_id); return { title: decorate(uid, [t])[0], episode: track.publicEpisode(s.episode), season: track.seasonProgress(uid, t.id, s.episode.season), backdrop: backdrop(t) }; }),
       waiting: total, picks: mix(uid, sources), choosing, catalogReady: ready, started: !!get('SELECT 1 FROM plays WHERE user_id = ?', uid),
     };
   });
