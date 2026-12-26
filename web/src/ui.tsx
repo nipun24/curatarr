@@ -108,7 +108,7 @@ function useReject(t: { id: number; title: string }) {
   const undo = useAct(() => put(`titles/${t.id}/rejected`, { rejected: false }));
   return useAct(() => put(`titles/${t.id}/rejected`, { rejected: true }), () => say(`${t.title} will not be suggested again`, () => undo.mutate()));
 }
-/** `offer` is for suggestions: its reason shows on hover, and it can be turned down. */
+/** `offer` is for suggestions: its reason shows on hover and in the menu, and it can be turned down. */
 export function Card({ t, extra, why, offer }: { t: Title; extra?: ReactNode; why?: (t: Title) => void; offer?: { reason: string | null } }) {
   const no = useReject(t);
   const seen = useTrack(t);
@@ -132,7 +132,7 @@ export function Card({ t, extra, why, offer }: { t: Title; extra?: ReactNode; wh
     {extra ?? <button type="button" className={`quick mouse ${t.watchlist ? 'on' : ''}`} aria-pressed={t.watchlist} aria-label={`${t.watchlist ? 'Remove from' : 'Add to'} watchlist: ${t.title}`} disabled={act.isPending} onClick={() => act.mutate()}><Bookmark size={17} fill={t.watchlist ? 'currentColor' : 'none'} /></button>}
     {t.kind === 'movie' && !extra && !t.watched && <button type="button" className="quick second" title="Mark watched" aria-label={`Mark ${t.title} watched`} disabled={seen.isPending} onClick={() => seen.mutate()}><Check size={18} /></button>}
     {actions.length > 0 && <button type="button" className="touch menu" aria-haspopup="dialog" aria-label={`Actions for ${t.title}`} onClick={() => setMenu(true)}><MoreHorizontal size={19} /></button>}
-    {menu && <Dialog title={t.title} className="sheet" onClose={() => setMenu(false)}><div className="actions">{actions.map(([icon, label, run]) => <button type="button" key={label} onClick={() => { setMenu(false); run(); }}>{icon}{label}</button>)}</div></Dialog>}
+    {menu && <Dialog title={t.title} className="sheet" onClose={() => setMenu(false)}>{offer?.reason && <p className="soft">{offer.reason}</p>}<div className="actions">{actions.map(([icon, label, run]) => <button type="button" key={label} onClick={() => { setMenu(false); run(); }}>{icon}{label}</button>)}</div></Dialog>}
   </div>;
 }
 export const Grid = ({ items, extra, why }: { items: Title[]; extra?: (t: Title) => ReactNode; why?: (t: Title) => void }) => <div className="grid">{items.map((t) => <Card key={t.id} t={t} extra={extra?.(t)} why={why} />)}</div>;

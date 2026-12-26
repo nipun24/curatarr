@@ -46,7 +46,7 @@ export default async function (app: FastifyInstance) {
     if (b.suggestions !== undefined) setSuggestions(req.user!.id, b.suggestions);
     return { ok: true };
   });
-  app.delete('/me/rejected', { preHandler: requireUser }, async (req) => { run('DELETE FROM rejected_titles WHERE user_id = ?', req.user!.id); return { ok: true }; });
+  app.delete('/me/rejected', { preHandler: requireUser }, async (req) => { for (const t of ['rejected_titles', 'suggestion_views']) run(`DELETE FROM ${t} WHERE user_id = ?`, req.user!.id); return { ok: true }; });
   app.post('/me/password', { preHandler: requireUser, ...slow }, async (req) => {
     const b = parse(z.object({ current: z.string().max(200).default(''), password: Password }), req.body);
     const u = req.user!;

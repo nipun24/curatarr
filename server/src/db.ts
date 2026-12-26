@@ -301,6 +301,14 @@ const migrations: string[] = [
   -- Details kept until now have no artwork, so they are read again when next needed. If that fails, they stay as they are.
   UPDATE title_details SET fetched_at = min(fetched_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-8 days'));
   `,
+  `
+  -- On how many days a suggestion was on screen, so that one nobody takes up can rest. Backups leave it out.
+  CREATE TABLE suggestion_views (
+    user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, title_id INTEGER NOT NULL REFERENCES titles ON DELETE CASCADE,
+    days INTEGER NOT NULL, last_day TEXT NOT NULL, rest_until TEXT, PRIMARY KEY (user_id, title_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX suggestion_views_title ON suggestion_views(title_id);
+  `,
 ];
 
 export function openDb(file: string): Db {

@@ -33,10 +33,11 @@ const show = (title: string, episodes: number, seen: number, last: number, aired
     if (n <= seen) watch(title, last + (seen - n), e);
   }
 };
-// Home sends one mixed grid. Each source keeps its own order inside it.
+// What the choices on Home show, and the movies somebody may have seen.
+const pick = async (choice: string) => (await c.get(`suggestions?choice=${choice}`)).json;
 const home = async () => {
-  const h = (await c.get('home')).json, by = (from: string) => h.picks.filter((p: any) => p.from === from);
-  return { ...h, start: by('show'), forYou: by('movie'), movies: by('seen') };
+  const h = (await c.get('home')).json;
+  return { ...h, picks: h.rows.flatMap((r: any) => r.picks), start: await pick('show'), forYou: await pick('movie'), movies: h.rows.find((r: any) => r.key === 'seen')?.picks ?? [] };
 };
 const names = (xs: any[]) => xs.map((x) => x.title?.title ?? x.title);
 
@@ -64,7 +65,7 @@ test('somebody who never rates gets titles that fit, without a TMDB key', async 
   expect(h.forYou[0].reason).toBe('You watch a lot of Sci-Fi');
   expect(names(h.start).filter((x: string) => Number(x.split(' ')[1]) % 2).length).toBeGreaterThanOrEqual(2); // the Sci-Fi series
   expect(names(h.forYou)).not.toContain('Space 1');
-  expect(new Set([...h.forYou, ...h.movies].map((x: any) => x.id)).size).toBe(h.forYou.length + h.movies.length); // no title twice
+  expect(new Set(h.picks.map((x: any) => x.id)).size).toBe(h.picks.length); // no title twice
   expect(tmdb.seen.length).toBe(0);
 });
 
@@ -145,13 +146,43 @@ test('shows left halfway are neither up next nor suggested', async () => {
   expect(names(h.picks)).not.toContain('Series 4');
 });
 
-test('Home is one grid in an order that holds for the day, with every title once', async () => {
-  const a = (await c.get('home')).json.picks.map((p: any) => p.id), b = (await c.get('home')).json.picks.map((p: any) => p.id);
-  expect(a).toEqual(b);
-  expect(new Set(a).size).toBe(a.length);
+let short: string[] = [];
+test('Home has rows that say why, with every title once', async () => {
+  const like = [1, 2, 3, 4, 5].map((n) => id(`Love ${n}`));
+  t.run("INSERT INTO similar_titles VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data", id('Space 5'), JSON.stringify(like), t.now()); // the one with a 10
+  for (const x of ['Space 5', 'Love 9', 'Love 10']) t.run('INSERT INTO plex_library VALUES (?, ?)', id(x), x);
+  t.run("INSERT INTO jellyfin_library VALUES (?, 'x')", id('Series 9'));
+  await S.suggestFor(me()); // without what the tests above watched or put away
+  short = names(await pick('movie')).filter((x: string) => x.startsWith('Space')).slice(0, 4).sort();
+  expect(short.length).toBe(4);
+  for (const x of short) t.run('UPDATE titles SET votes = 5000, runtime = 80 WHERE title = ?', x);
+  await S.suggestFor(me());
+  const h = await home(), row = (key: string) => h.rows.find((r: any) => r.key === key);
+  expect(new Set(h.picks.map((p: any) => p.id)).size).toBe(h.picks.length);
+  expect(row(`because:${id('Space 5')}`)).toMatchObject({ title: 'Because you loved Space 5' });
+  expect(names(row(`because:${id('Space 5')}`).picks).sort()).toEqual([1, 2, 3, 4, 5].map((n) => `Love ${n}`));
+  expect(names(row('server').picks).sort()).toEqual(['Love 10', 'Love 9', 'Series 9']); // not the one that was watched
+  expect(names(row('gem').picks)).toEqual(expect.arrayContaining(short));
+  expect(h.choices).toEqual(['movie', 'show', 'short', 'server']);
+  expect(names(await pick('short')).sort()).toEqual(short);
+  expect(names(await pick('server')).sort()).toEqual(['Love 10', 'Love 9', 'Series 9']);
+  expect((await c.get('suggestions?choice=else')).status).toBe(400);
+});
+
+test('a suggestion nobody takes up rests for four weeks', async () => {
+  const gem = id(short[0]!), days = () => t.get<any>('SELECT days, rest_until FROM suggestion_views WHERE title_id = ?', gem);
+  const look = () => c.post('suggestions/shown', { ids: [gem, 999999, id('Space 1')] }), yesterday = () => t.run('UPDATE suggestion_views SET last_day = ?', ago(1).slice(0, 10));
+  await look(); await look();
+  expect(days()).toEqual({ days: 1, rest_until: null }); // days count, not looks
+  expect(t.get<any>('SELECT count(*) n FROM suggestion_views').n).toBe(1); // only what was suggested
+  for (let i = 0; i < 4; i++) { yesterday(); await look(); }
+  expect(names((await home()).picks)).toContain(short[0]); // it does not vanish under somebody's eyes
+  await S.suggestFor(me());
   const h = await home();
-  expect(h.next.length).toBeLessThanOrEqual(3);
-  expect([...new Set(h.picks.map((p: any) => p.from))]).toEqual(expect.arrayContaining(['show', 'movie']));
+  expect(names([...h.picks, ...h.forYou, ...await pick('short')])).not.toContain(short[0]);
+  t.run('UPDATE suggestion_views SET rest_until = ?', ago(1));
+  await S.suggestFor(me());
+  expect(names(await pick('short'))).toContain(short[0]);
 });
 
 test('each person can turn suggestions off, and start over', async () => {

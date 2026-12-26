@@ -67,7 +67,7 @@ test('new releases come first when TMDB says they are popular, and nothing break
 
 test('a movie takes one request, and its time can be changed or taken back', async () => {
   const dune = id('tt1160419');
-  const seen = async () => (await c.get('home')).json.picks.filter((p: any) => p.from === 'seen');
+  const seen = async () => (await c.get('home')).json.rows.find((r: any) => r.key === 'seen')?.picks ?? [];
   // Planning to watch a movie does not stop it being asked about: it may have been seen meanwhile.
   const recent = (await seen())[0];
   await c.put(`titles/${recent.id}/state`, { watchlist: true });

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Up next shows each show's artwork, with the next episode and a button to mark it watched. On a phone you swipe through the shows, and suggestions start higher up.
+- Suggestions come in short rows that say why they are there: because you loved something, on your server and not watched yet, picked for you, and hidden gems. Movies you may have seen have a row of their own.
+- Choose what you are in the mood for above them: movies, shows, under 100 minutes, or on your server.
+- A suggestion that was on screen on five days without you doing anything with it stays away for four weeks.
 - Progress looks the same everywhere: one plain bar, instead of ticks or blocks that changed with the number of episodes. Up next shows how far you are through the season.
 - Undo after marking an episode watched in Up next works again. It was applied to the episode after it.
 - Pictures no longer pile up. They take up 1 GB at most, and those unseen for longest make room for new ones. Choose another size, or none, under Settings, System. Pictures older than 150 days are replaced when somebody looks at them, and deleted if nobody does.

@@ -16,7 +16,7 @@ import { plexLink } from '../plex.ts';
 import { searchBest } from '../search.ts';
 import { publicTitle, resolveTitle, ensureEpisode, type Title } from '../titles.ts';
 import { statistics } from '../stats.ts';
-import { keepFresh, moreLike, reject, SIZE, suggested } from '../suggest.ts';
+import { CHOICES, keepFresh, moreLike, noteShown, reject, rowsFor, suggested } from '../suggest.ts';
 import { ensureCharts, searchCharts } from '../charts.ts';
 import * as track from '../tracking.ts';
 import { idOf, parse } from './util.ts';
@@ -46,29 +46,12 @@ const upNext = (uid: number, titleId: number) => {
   return { next: e ? track.publicEpisode(e) : null, known: !!e || !!get('SELECT 1 FROM episodes WHERE title_id = ?', titleId) };
 };
 /** Movies this person may have seen: what is talked about now that fits their taste, on the watchlist or not. */
-function maybeSeen(uid: number, limit: number): Title[] {
-  const near = suggested(uid, 'seen', limit);
+function maybeSeen(uid: number, limit = 24): Title[] {
+  const near = suggested(uid, 'seen');
   if (near.length) return near;
   // Before the first suggestions are made, or with them turned off: the year's movies, by how much they are talked about.
   const no = new Set(all<{ title_id: number }>('SELECT title_id FROM rejected_titles WHERE user_id = ?', uid).map((r) => r.title_id));
   return evaluate(Rules.parse({ kind: 'movie', hideWatched: true, hideDropped: true, lastYears: 1 }), uid, limit + no.size).filter((t) => !no.has(t.id)).slice(0, limit);
-}
-
-/**
- * One grid from several sources, in an order that changes daily. Each source keeps its own order, so whatever part of the grid
- * fits on the screen still holds the best of each. A title found twice appears once.
- */
-function mix(uid: number, sources: [string, (Title & { reason?: string })[]][]) {
-  let x = [...`${uid} ${new Date().toISOString().slice(0, 10)}`].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 2147483647, 7) || 1;
-  const random = () => (x = (x * 48271) % 2147483647) / 2147483647;
-  const queues = sources.map(([from, rows]) => rows.map((t) => ({ t, from }))), out: { t: Title & { reason?: string }; from: string }[] = [], seen = new Set<number>();
-  for (let left = queues.reduce((n, q) => n + q.length, 0); left > 0; left--) {
-    let pick = random() * left, q = queues.find((q) => (pick -= q.length) < 0)!;
-    const next = q.shift()!;
-    if (!seen.has(next.t.id)) { seen.add(next.t.id); out.push(next); }
-  }
-  const shown = decorate(uid, out.map((o) => o.t));
-  return shown.map((t, i) => ({ ...t, from: out[i]!.from, reason: out[i]!.t.reason ?? null }));
 }
 
 const IDLE = 60 * 86400_000;
@@ -141,15 +124,18 @@ export default async function (app: FastifyInstance) {
   app.get('/home', async (req) => {
     const uid = req.user!.id;
     const { current, total } = inProgress(uid);
-    const ready = catalogReady(), choosing = ready && keepFresh(uid);
-    const sources: [string, (Title & { reason?: string })[]][] = [
-      ['show', suggested(uid, 'show', SIZE.show)], ['movie', suggested(uid, 'movie', SIZE.movie)], ['seen', maybeSeen(uid, SIZE.seen).map((t) => ({ ...t, reason: 'Seen it? Track it' }))],
-    ];
+    const ready = catalogReady(), choosing = ready && keepFresh(uid), { rows, choices } = rowsFor(uid, maybeSeen(uid));
+    const cards = new Map(decorate(uid, rows.flatMap((r) => r.picks)).map((t) => [t.id, t]));
     return {
       next: current.map((s) => { const t = getTitle(s.title_id); return { title: decorate(uid, [t])[0], episode: track.publicEpisode(s.episode), season: track.seasonProgress(uid, t.id, s.episode.season), backdrop: backdrop(t) }; }),
-      waiting: total, picks: mix(uid, sources), choosing, catalogReady: ready, started: !!get('SELECT 1 FROM plays WHERE user_id = ?', uid),
+      waiting: total, rows: rows.map((r) => ({ ...r, picks: r.picks.map((t) => ({ ...cards.get(t.id), reason: t.reason })) })), choices, choosing, catalogReady: ready, started: !!get('SELECT 1 FROM plays WHERE user_id = ?', uid),
     };
   });
+  app.get('/suggestions', async (req) => {
+    const uid = req.user!.id, picks = suggested(uid, parse(z.object({ choice: z.enum(CHOICES) }), req.query).choice);
+    return decorate(uid, picks).map((t, i) => ({ ...t, reason: picks[i]!.reason }));
+  });
+  app.post('/suggestions/shown', async (req) => { noteShown(req.user!.id, parse(z.object({ ids: z.array(z.number().int()).max(300) }), req.body).ids); return { ok: true }; });
   app.get('/calendar', async (req) => {
     return track.upcoming(req.user!.id, 30).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
   });

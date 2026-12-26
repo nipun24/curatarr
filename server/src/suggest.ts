@@ -16,8 +16,14 @@ const SEEDS = 60; // favourites of each kind that lead to others
 const LOOKUPS = 40; // questions to TMDB for one person in one run
 const KEEP = 7 * DAY; // how long an answer from TMDB is used
 const TYPES: Record<Kind, string[]> = { movie: ['movie', 'tvMovie'], show: ['tvSeries', 'tvMiniSeries'] };
-type Shelf = 'show' | 'movie' | 'seen';
-export const SIZE: Record<Shelf, number> = { show: 12, movie: 24, seen: 24 };
+/** `because:12` holds what goes with title 12. A title can be on several shelves; Home shows it once. */
+type Shelf = 'show' | 'movie' | 'short' | 'server' | 'gem' | 'seen' | `because:${number}`;
+const SIZE = { show: 36, movie: 48, short: 36, server: 36, gem: 24, seen: 24, because: 18 };
+const SHORT = 100; // minutes
+const IGNORED = 5; // days on screen without anything done about it
+const REST = 28; // days it then stays away
+const ROW = 18; // titles in one row on Home
+const FEW = 4; // fewer do not make a row
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const split = (s: string) => s.split('|').filter(Boolean);
 
@@ -103,6 +109,7 @@ function tasteOf(seen: Opinion[], base: Usual) {
 
 // ---- Titles that go with a title, from TMDB ----
 const similarTo = (id: number) => get<{ data: string; fetched_at: string }>('SELECT data, fetched_at FROM similar_titles WHERE title_id = ?', id);
+const similar = (id: number) => JSON.parse(similarTo(id)?.data ?? '[]') as number[];
 const outdated = (t: Title) => { const have = similarTo(t.id); return !!t.tmdb_id && (!have || Date.now() - Date.parse(have.fetched_at) > KEEP); };
 async function askSimilar({ id, kind, tmdb_id }: Title) {
   const save = (found?: number[]) => run(`INSERT INTO similar_titles VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ${found ? 'data = excluded.data, ' : ''}fetched_at = excluded.fetched_at`, id, JSON.stringify(found ?? []), now());
@@ -138,40 +145,62 @@ export async function moreLike(uid: number, t: Title, limit = 18): Promise<Title
 // ---- Choosing ----
 interface Pick_ { title: Title; score: number; reason: string; seed?: number }
 /** How good a title is, and a little for being well known: people more often enjoy what many others chose too. */
-const worth = (t: Title) => clamp((t.weighted - 6.3) / 1.5, -1, 1.2) + Math.min(0.6, 0.4 * Math.log10(t.votes / 5000));
+const worth = (t: Title) => clamp((t.weighted - 6.3) / 1.5, -1, 1.2) + clamp(0.4 * Math.log10((t.votes || 1) / 5000), -1, 0.6);
 
-export function choose(uid: number, seen: Opinion[], base: Usual): Record<Shelf, Pick_[]> {
+export function choose(uid: number, seen: Opinion[], base: Usual): Map<Shelf, Pick_[]> {
   const taste = tasteOf(seen, base), year = new Date().getUTCFullYear();
+  const resting = all<{ id: number }>('SELECT title_id id FROM suggestion_views WHERE user_id = ? AND rest_until > ?', uid, now()).map((r) => r.id);
   // Anything somebody has an opinion on, or has put on a list of their own, is no discovery.
-  const known = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
-  // A movie on the watchlist may have been seen meanwhile, so the "seen it?" shelf looks at those too.
-  const handled = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (dropped_at IS NOT NULL OR rating IS NOT NULL) UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id));
+  const known = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id).concat(resting));
+  // A movie on the watchlist may have been seen meanwhile, so the "seen it?" shelf looks at those too. So does the one with what is on the server.
+  const handled = new Set(all<{ id: number }>('SELECT title_id id FROM plays WHERE user_id = ? UNION SELECT title_id FROM user_titles WHERE user_id = ? AND (dropped_at IS NOT NULL OR rating IS NOT NULL) UNION SELECT title_id FROM rejected_titles WHERE user_id = ?', uid, uid, uid).map((r) => r.id).concat(resting));
   const fits = (t: Title | undefined, kind: Kind, votes: number, skip = known): t is Title => !!t && !skip.has(t.id) && t.kind === kind && TYPES[kind].includes(t.type) && t.votes >= votes && (t.rating ?? 0) >= 5.5 && !!t.year && t.year <= year;
+  // What the favourites lead to, and which of them does so most.
+  const from = new Map<number, { sum: number; best: number; by: Opinion }>(), seeds = [...seedsOf(seen, 'movie'), ...seedsOf(seen, 'show')];
+  for (const s of seeds) {
+    similar(s.title.id).forEach((id, i) => {
+      const add = s.weight / (1 + i / 8), was = from.get(id);
+      if (!was) from.set(id, { sum: add, best: add, by: s }); else { was.sum += add; if (add > was.best) { was.best = add; was.by = s; } }
+    });
+  }
+  const rate = (t: Title): Pick_ => {
+    const f = from.get(t.id), g = taste.genre(t);
+    const score = 2 * (f ? 1 - Math.exp(-f.sum / 0.8) : 0) + taste.fit(t) + 0.8 * worth(t) + 0.1 * Math.random(); // a little chance, so the shelf is not the same every day
+    return { title: t, score, seed: f?.by.title.id, reason: f ? f.by.why : g ? `You watch a lot of ${g}` : 'Highly rated' };
+  };
+  const isShort = (t: Title) => t.runtime !== null && t.runtime >= 40 && t.runtime < SHORT;
   const discover = (kind: Kind) => {
-    const from = new Map<number, { sum: number; best: number; by: Opinion }>();
-    for (const s of seedsOf(seen, kind)) {
-      (JSON.parse(similarTo(s.title.id)?.data ?? '[]') as number[]).forEach((id, i) => {
-        const add = s.weight / (1 + i / 8), was = from.get(id);
-        if (!was) from.set(id, { sum: add, best: add, by: s }); else { was.sum += add; if (add > was.best) { was.best = add; was.by = s; } }
-      });
-    }
     const pool = new Map<number, Title>();
     for (const id of from.keys()) { const t = get<Title>('SELECT * FROM titles WHERE id = ?', id); if (fits(t, kind, 500)) pool.set(id, t); }
-    all<Title>('SELECT * FROM titles WHERE kind = ? AND votes >= 5000 ORDER BY weighted DESC LIMIT 3000', kind).filter((t) => fits(t, kind, 5000))
-      .map((t) => ({ t, v: taste.fit(t) + worth(t) })).sort((a, b) => b.v - a.v).slice(0, 150).forEach(({ t }) => pool.set(t.id, t));
-    const rows = [...pool.values()].map((t): Pick_ => {
-      const f = from.get(t.id), g = taste.genre(t);
-      const score = 2 * (f ? 1 - Math.exp(-f.sum / 0.8) : 0) + taste.fit(t) + 0.8 * worth(t) + 0.1 * Math.random(); // a little chance, so the shelf is not the same every day
-      return { title: t, score, seed: f?.by.title.id, reason: f ? f.by.why : g ? `You watch a lot of ${g}` : 'Highly rated' };
-    });
-    return varied(rows, SIZE[kind]);
+    const best = all<Title>('SELECT * FROM titles WHERE kind = ? AND votes >= 5000 ORDER BY weighted DESC LIMIT 3000', kind).filter((t) => fits(t, kind, 5000))
+      .map((t) => ({ t, v: taste.fit(t) + worth(t) })).sort((a, b) => b.v - a.v).map(({ t }) => t);
+    for (const t of [...best.slice(0, 150), ...(kind === 'movie' ? best.filter(isShort).slice(0, 80) : [])]) pool.set(t.id, t);
+    return [...pool.values()].map(rate);
   };
-  const movie = discover('movie'), shown = new Set(movie.map((p) => p.title.id));
+  const out = new Map<Shelf, Pick_[]>(), movies = discover('movie');
+  out.set('movie', varied(movies, SIZE.movie)).set('show', varied(discover('show'), SIZE.show)).set('short', varied(movies.filter((p) => isShort(p.title)), SIZE.short));
+
+  // Two favourites with a row of their own: not the same two every day, and a movie and a show where possible.
+  const rows = seeds.map((s) => ({ s, v: s.weight + 0.4 * Math.random() })).sort((a, b) => b.v - a.v).map(({ s }) => ({
+    s, picks: similar(s.title.id).flatMap((id) => { const t = get<Title>('SELECT * FROM titles WHERE id = ?', id); return fits(t, s.title.kind, 500) ? [{ ...rate(t), reason: s.why }] : []; }),
+  })).filter((r) => r.picks.length >= FEW);
+  const first = rows[0], second = rows.find((r) => r.s.title.kind !== first!.s.title.kind) ?? rows[1];
+  for (const r of [first, second]) if (r) out.set(`because:${r.s.title.id}`, r.picks.sort((a, b) => b.score - a.score).slice(0, SIZE.because));
+
+  // Somebody chose to have these, so they need not be well known or well rated.
+  const here = all<Title>(`SELECT * FROM titles WHERE id IN (${ON_SERVER})`).filter((t) => !handled.has(t.id));
+  out.set('server', varied(here.map(rate), SIZE.server));
+
+  // Good, close to this taste, and not yet found by many.
+  const quiet = (['movie', 'show'] as const).flatMap((kind) => all<Title>('SELECT * FROM titles WHERE kind = ? AND votes BETWEEN 4000 AND 40000 ORDER BY weighted DESC LIMIT 3000', kind).filter((t) => fits(t, kind, 4000)));
+  out.set('gem', varied(quiet.map(rate).filter((p) => taste.fit(p.title) > 0).map((p) => ({ ...p, score: p.score + 0.5 * clamp((p.title.weighted - 6.3) / 1.5, -1, 1.2) })), SIZE.gem));
+
   // Not a discovery but a memory aid: what is talked about, closest to this taste first.
-  const talked = all<Title>("SELECT * FROM titles WHERE kind = 'movie' AND trend > 0 ORDER BY trend DESC LIMIT 400").filter((t) => fits(t, 'movie', 500, handled) && t.year! >= year - 2 && !shown.has(t.id)).slice(0, 80);
-  const seenShelf = talked.map((t, i): Pick_ => ({ title: t, score: 1.5 * (1 - i / talked.length) + taste.fit(t), reason: '' })).sort((a, b) => b.score - a.score).slice(0, SIZE.seen);
-  return { show: discover('show'), movie, seen: seenShelf };
+  const talked = all<Title>("SELECT * FROM titles WHERE kind = 'movie' AND trend > 0 ORDER BY trend DESC LIMIT 400").filter((t) => fits(t, 'movie', 500, handled) && t.year! >= year - 2).slice(0, 80);
+  return out.set('seen', talked.map((t, i): Pick_ => ({ title: t, score: 1.5 * (1 - i / talked.length) + taste.fit(t), reason: '' })).sort((a, b) => b.score - a.score).slice(0, SIZE.seen));
 }
+/** Titles with a file, as Sonarr, Radarr, Plex or Jellyfin tell. */
+const ON_SERVER = 'SELECT title_id FROM arr_library WHERE has_file = 1 UNION SELECT title_id FROM plex_library UNION SELECT title_id FROM jellyfin_library';
 /** Best first, but every pick makes the next one from the same favourite or main genre less likely. */
 function varied(rows: Pick_[], size: number): Pick_[] {
   const left = rows.sort((a, b) => b.score - a.score).slice(0, 200), out: Pick_[] = [], seeds = new Map<number, number>(), genres = new Map<string, number>();
@@ -202,14 +231,15 @@ function due(uid: number): boolean {
 export async function suggestFor(uid: number, base = usual(), c?: Pick<JobContext, 'stopping'>) {
   const seen = opinions(uid), enough = seen.filter((o) => o.liked > 0).length >= ENOUGH;
   if (enough) await learn([...seedsOf(seen, 'show'), ...seedsOf(seen, 'movie')].sort((a, b) => b.weight - a.weight), c);
-  const picks = enough ? choose(uid, seen, base) : { show: [], movie: [], seen: [] };
+  const picks = enough ? choose(uid, seen, base) : new Map<Shelf, Pick_[]>();
   tx(() => {
     if (!wants(uid)) return; // turned off meanwhile
     run('DELETE FROM suggestions WHERE user_id = ?', uid);
-    for (const [shelf, rows] of Object.entries(picks)) rows.forEach((p, i) => run('INSERT INTO suggestions VALUES (?, ?, ?, ?, ?)', uid, shelf, p.title.id, i, p.reason));
+    for (const [shelf, rows] of picks) rows.forEach((p, i) => run('INSERT INTO suggestions VALUES (?, ?, ?, ?, ?)', uid, shelf, p.title.id, i, p.reason));
     run('INSERT INTO suggestion_runs VALUES (?, ?) ON CONFLICT DO UPDATE SET made_at = excluded.made_at', uid, now());
+    run('DELETE FROM suggestion_views WHERE user_id = ? AND last_day < ? AND coalesce(rest_until, \'\') < ?', uid, new Date(Date.now() - 60 * DAY).toISOString().slice(0, 10), now());
   });
-  return picks.show.length + picks.movie.length;
+  return (picks.get('show')?.length ?? 0) + (picks.get('movie')?.length ?? 0);
 }
 export async function suggestAll(c: JobContext) {
   const users = all<{ id: number }>('SELECT id FROM users WHERE suggestions = 1 AND disabled = 0').filter((u) => due(u.id));
@@ -230,10 +260,45 @@ export function keepFresh(uid: number): boolean {
   return !get('SELECT 1 FROM suggestion_runs WHERE user_id = ?', uid);
 }
 /** What was chosen, without anything watched, dropped or turned down since. */
-export const suggested = (uid: number, shelf: Shelf, limit: number) => all<Title & { reason: string }>(
+export const suggested = (uid: number, shelf: Shelf, limit = 100) => all<Title & { reason: string }>(
   `SELECT t.*, s.reason FROM suggestions s JOIN titles t ON t.id = s.title_id WHERE s.user_id = @uid AND s.shelf = @shelf
    AND NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = @uid AND p.title_id = t.id) AND NOT EXISTS (SELECT 1 FROM rejected_titles r WHERE r.user_id = @uid AND r.title_id = t.id)
    AND NOT EXISTS (SELECT 1 FROM user_titles u WHERE u.user_id = @uid AND u.title_id = t.id AND (u.dropped_at IS NOT NULL OR u.rating IS NOT NULL)) ORDER BY s.position LIMIT @limit`, { uid, shelf, limit });
+
+export const CHOICES = ['movie', 'show', 'short', 'server'] as const;
+export type Choice = (typeof CHOICES)[number];
+export interface Row { key: string; title: string; picks: (Title & { reason: string | null })[] }
+/** Short rows that say why they are there. A title appears once, in the first row that has it. `memory`: movies somebody may have seen. */
+export function rowsFor(uid: number, memory: Title[]): { rows: Row[]; choices: Choice[] } {
+  const rows: Row[] = [], shown = new Set<number>();
+  const add = (key: string, title: string, from: Row['picks'], few = FEW) => {
+    const picks = from.filter((t) => !shown.has(t.id)).slice(0, ROW);
+    if (picks.length < few) return;
+    for (const t of picks) shown.add(t.id);
+    rows.push({ key, title, picks });
+  };
+  const because = all<{ shelf: `because:${number}`; reason: string }>("SELECT shelf, min(reason) reason FROM suggestions WHERE user_id = ? AND shelf LIKE 'because:%' GROUP BY shelf ORDER BY shelf", uid);
+  const movies = suggested(uid, 'movie'), shows = suggested(uid, 'show');
+  const both = Array.from({ length: Math.max(movies.length, shows.length) }, (_, i) => [movies[i], shows[i]]).flat().filter((t) => !!t);
+  if (because[0]) add(because[0].shelf, because[0].reason, suggested(uid, because[0].shelf));
+  add('server', 'On your server, not watched yet', suggested(uid, 'server'), 1);
+  if (because[1]) add(because[1].shelf, because[1].reason, suggested(uid, because[1].shelf));
+  add('gem', 'Hidden gems', suggested(uid, 'gem')); // before the next one, which would take the best of them
+  add('picked', 'Picked for you', both, 1);
+  add('seen', 'Seen any of these?', memory.map((t) => ({ ...t, reason: null })), 1);
+  return { rows, choices: CHOICES.filter((c) => suggested(uid, c, 1).length) };
+}
+/** Counts the days a suggestion was on screen. After a few without anything done about it, it rests, and may come back later. */
+export function noteShown(uid: number, ids: number[]) {
+  const today = now().slice(0, 10), until = new Date(Date.now() + REST * DAY).toISOString();
+  tx(() => {
+    for (const id of new Set(ids)) {
+      run(`INSERT INTO suggestion_views (user_id, title_id, days, last_day) SELECT user_id, title_id, 1, @today FROM suggestions WHERE user_id = @uid AND title_id = @id LIMIT 1
+        ON CONFLICT DO UPDATE SET days = days + 1, last_day = @today WHERE last_day <> @today`, { uid, id, today });
+      run('UPDATE suggestion_views SET days = 0, rest_until = ? WHERE user_id = ? AND title_id = ? AND days >= ?', until, uid, id, IGNORED);
+    }
+  });
+}
 
 export function reject(uid: number, titleId: number, on: boolean) {
   if (on) run('INSERT INTO rejected_titles VALUES (?, ?, ?) ON CONFLICT DO NOTHING', uid, titleId, now());
@@ -241,7 +306,7 @@ export function reject(uid: number, titleId: number, on: boolean) {
 }
 export function setSuggestions(uid: number, on: boolean) {
   run('UPDATE users SET suggestions = ? WHERE id = ?', +on, uid);
-  if (!on) for (const t of ['suggestions', 'suggestion_runs']) run(`DELETE FROM ${t} WHERE user_id = ?`, uid);
+  if (!on) for (const t of ['suggestions', 'suggestion_runs', 'suggestion_views']) run(`DELETE FROM ${t} WHERE user_id = ?`, uid);
 }
 export const suggestionState = (uid: number) => ({
   suggestions: !!get('SELECT 1 FROM users WHERE id = ? AND suggestions = 1', uid), rejected: get<{ n: number }>('SELECT count(*) n FROM rejected_titles WHERE user_id = ?', uid)!.n,
