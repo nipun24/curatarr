@@ -8,7 +8,9 @@ const tmdb = await mock((r) => {
   if (r.url.includes('/recommendations')) return { body: { results: [{ id: 555, title: 'Obscure Gem', release_date: '2015-01-01' }, { id: 556, title: 'Not In The Catalogue', release_date: '2015-01-01' }] } };
   return undefined;
 });
-const t = await boot({ TMDB_URL: tmdb.url });
+// These know nothing, but say so at once. An address that cannot be reached is tried again after a pause, for every show, and jobs would take longer than idle() waits.
+const nothing = await mock(() => undefined);
+const t = await boot({ TMDB_URL: tmdb.url, TVMAZE_URL: nothing.url, WIKIDATA_URL: nothing.url });
 const { saveSettings } = await import('../src/settings.ts');
 const S = await import('../src/suggest.ts');
 let c: Awaited<ReturnType<typeof admin>>;
