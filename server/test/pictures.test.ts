@@ -11,7 +11,8 @@ const { saveSettings } = await import('../src/settings.ts');
 const at = (f: string) => path.join(t.dir, 'images', f);
 /** A copy of 1 kB, fetched and last seen so many days ago. */
 const put = (f: string, got: number, seen = got) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), Buffer.alloc(1000, 'o')); fs.utimesSync(at(f), new Date(Date.now() - seen * DAY), new Date(Date.now() - got * DAY)); };
-const is = (f: string) => (fs.existsSync(at(f)) ? (fs.readFileSync(at(f), 'utf8')[0] === 'n' ? 'new' : 'old') : 'gone');
+/** Judged by its date and never opened: on Linux, reading a file counts as having seen it. */
+const is = (f: string) => { const s = fs.statSync(at(f), { throwIfNoEntry: false }); return !s ? 'gone' : Date.now() - s.mtimeMs < DAY ? 'new' : 'old'; };
 const limit = (limitGb: number | null) => { saveSettings('pictures', { limitGb }); P.reopenPictures(); };
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); expect(ok()).toBe(true); };
 beforeEach(() => { fs.rmSync(path.join(t.dir, 'images'), { recursive: true, force: true }); fs.mkdirSync(path.join(t.dir, 'images')); limit(1); });
