@@ -185,6 +185,16 @@ test('a suggestion nobody takes up rests for four weeks', async () => {
   expect(names(await pick('short'))).toContain(short[0]);
 });
 
+test('started by hand, the job chooses again for everybody', async () => {
+  await S.suggestFor(me());
+  t.run("DELETE FROM suggestions WHERE shelf = 'gem'");
+  const gems = async () => names((await home()).rows.find((r: any) => r.key === 'gem')?.picks ?? []).length;
+  await home(); await t.idle();
+  expect(await gems()).toBe(0); // chosen a moment ago, so nobody is due
+  await c.post('jobs/suggestions/run'); await t.idle();
+  expect(await gems()).toBeGreaterThan(0);
+});
+
 test('each person can turn suggestions off, and start over', async () => {
   await c.put(`titles/${id('Love 1')}/rejected`, { rejected: true });
   expect((await c.get('me')).json).toMatchObject({ suggestions: true, rejected: 1 });

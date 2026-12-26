@@ -309,6 +309,8 @@ const migrations: string[] = [
   ) WITHOUT ROWID;
   CREATE INDEX suggestion_views_title ON suggestion_views(title_id);
   `,
+  // The suggestions kept until now have no rows that say why, so everybody gets new ones.
+  'DELETE FROM suggestion_runs;',
 ];
 
 export function openDb(file: string): Db {

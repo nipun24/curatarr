@@ -22,6 +22,7 @@ import { checkPin, rereadPlex, startPin, syncAccounts, testPlex } from '../plex.
 import { applyRestore, cancelRestore, checkBackup } from '../restore.ts';
 import { getSettings, saveSettings } from '../settings.ts';
 import { testTmdb, testTvdb } from '../sources.ts';
+import { chooseAgain } from '../suggest.ts';
 import { idOf, parse } from './util.ts';
 
 /** Secrets are write-only: the interface learns that one is set, never its value. */
@@ -83,6 +84,7 @@ export default async function (app: FastifyInstance) {
   app.post('/jobs/:type/run', admin, async (req) => {
     const { type } = req.params as { type: string };
     if (!isScheduled(type)) throw new AppError(404, 'No such job');
+    if (type === 'suggestions') chooseAgain();
     return publicJob(enqueue(type));
   });
   app.get('/system', admin, async () => ({

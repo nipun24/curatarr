@@ -241,6 +241,8 @@ export async function suggestFor(uid: number, base = usual(), c?: Pick<JobContex
   });
   return (picks.get('show')?.length ?? 0) + (picks.get('movie')?.length ?? 0);
 }
+/** Makes everybody due, for when an administrator starts the job by hand. */
+export const chooseAgain = () => run('DELETE FROM suggestion_runs');
 export async function suggestAll(c: JobContext) {
   const users = all<{ id: number }>('SELECT id FROM users WHERE suggestions = 1 AND disabled = 0').filter((u) => due(u.id));
   if (!users.length) return { people: 0 };
