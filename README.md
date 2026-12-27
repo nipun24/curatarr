@@ -2,10 +2,12 @@
 
 Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One container, one data folder.
 
-![Home, with the next episode of each show and suggestions](docs/screenshots/home.jpg)
+![Home, with the next episode of each show, and rows of suggestions that say why they are there](docs/screenshots/home.jpg)
 
 - **Track** a movie or the next episode from any page with one tap, or let Plex, Jellyfin or an API do it. Install it on your phone like an app.
-- **Suggestions** on Home, made on your server from what you watch, each with its reason. No ratings needed.
+- **Know what is next**: the next episode of each show on Home, and a calendar of the coming 30 days.
+- **Find something to watch** in rows that say why they are there: because you loved something, on your server and not watched yet, or a hidden gem. Narrow them to movies, shows, under 100 minutes or what you already have. No ratings needed.
+- **Discover** titles with the same filters that lists use, and save what you found as a list.
 - **Build lists** from rules: genre, year, rating, votes, language, country, runtime, popular lists, streaming services by country, keyword, actor, director, studio, franchise, age rating, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
 - **Feed Sonarr and Radarr** through a feed address or by adding titles directly.
 - **Import** from IMDb, Trakt, TV Time, Letterboxd, Simkl or CSV. Check the matches first, undo it later, and export everything at any time.
@@ -66,7 +68,7 @@ docker run -d --name curatarr --restart unless-stopped -p 8484:8484 -e PUID=1000
 
 ### First start
 
-Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 300 MB and builds its catalogue, which takes a few minutes. You can create the administrator meanwhile. Allow 3 GB of disk space and 1 GB of memory.
+Open `http://YOUR-SERVER:8484` and create the administrator. On first start, Curatarr downloads about 240 MB and builds its catalogue, which takes a few minutes. You can create the administrator meanwhile. Allow 3 GB of disk space and 1 GB of memory.
 
 Then add your TMDB and TVDB keys under Settings, Services.
 
@@ -108,7 +110,7 @@ The catalogue, search, lists and history all live in your own database. These so
 | Source                                                      | Used for                                                                                                                                                                                                  | Account      | If it disappears                                      |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------- |
 | IMDb datasets                                               | Titles, ratings, votes                                                                                                                                                                                    | None         | The last copy stays in use. New titles stop arriving. |
-| TMDB                                                        | IDs, posters, summaries, cast, languages, countries, the keywords, people, studios, franchises and age ratings used in filters, what is popular when you search, and which titles go with your favourites | Free key     | What was fetched stays in use.                        |
+| TMDB                                                        | IDs, posters, summaries, cast, languages, countries, the keywords, people, studios, franchises and age ratings used in filters, what is popular when you search, and which titles go with your favourites | Free key     | IDs, summaries and episodes stay. Pictures and cast go after about six months. |
 | TMDB, with data from [JustWatch](https://www.justwatch.com) | What is popular on a streaming service in a country                                                                                                                                                       | The same key | The last results stay in use.                         |
 | [MDBList](https://mdblist.com)                              | Copies of the IMDb and JustWatch charts, which do not let programs read them, and two lists by its members                                                                                                | None         | The last results stay in use.                         |
 | [StevenLu](https://movies.stevenlu.com)                     | Lists of popular movies                                                                                                                                                                                   | None         | The last results stay in use.                         |
@@ -123,9 +125,15 @@ The catalogue, search, lists and history all live in your own database. These so
 
 Without keys, Curatarr still runs. It starts with an ID map that ships with the app, made from Wikidata's public data, but titles released later get no TMDB or TVDB ID, language or country until you add a TMDB key.
 
-Pictures are stored locally once fetched. They take up 1 GB at most, which you can change under Settings, System; those unseen for longest go first. A picture older than 150 days is replaced the next time somebody looks at it, and deleted if nobody does. Linked lists keep their last good contents when the source fails or suddenly returns nothing.
+Pictures are stored locally once fetched. They take up 1 GB at most, or another size you choose under Settings, System; those unseen for longest go first. A picture older than 150 days is replaced the next time somebody looks at it, and deleted if nobody does. Linked lists keep their last good contents when the source fails or suddenly returns nothing.
 
 The IMDb datasets are [licensed for personal and non-commercial use](https://developer.imdb.com/non-commercial-datasets/).
+
+## Suggestions
+
+They are chosen on your server once a day, or sooner after you watch something, from what you finished, watched again, rated or left early. They start once there are about five titles you liked. With a TMDB key, TMDB is asked which titles go with your favourites, which gives the “Because you loved…” rows. It sees those titles, but not your name, dates or ratings.
+
+**Not interested** takes a title away for good. One that was on your screen on five days without you doing anything with it stays away for four weeks. Under Settings, Profile, you can turn suggestions off.
 
 ## Import
 
@@ -147,7 +155,7 @@ They are read in the background twice a day. When one stops working, its last ti
 
 ## Plex
 
-Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.
+Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once and copies your Plex ratings. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.
 
 Movies and shows on your server get an **Open in Plex** button, for administrators and anyone matched to a Plex account. The library is read every hour.
 
@@ -172,6 +180,7 @@ Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` w
 | Variable                                                                                                             | Default   |                                                                                        |
 | -------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
 | `PUID`, `PGID`                                                                                                       | `1000`    | Owner of the files in `/config`                                                        |
+| `PORT`                                                                                                               | `8484`    | The port inside the container, for when it uses the host's network                    |
 | `PUBLIC_URL`                                                                                                         |           | The address you open, such as `https://curatarr.example.com`. Set it behind a proxy.   |
 | `TRUST_PROXY`                                                                                                        | `false`   | `true`, or the proxy's address. Needed for correct sign-in rate limits behind a proxy. |
 | `SECRET_KEY`                                                                                                         | generated | Encrypts stored credentials. Without it, a key is kept in `/config/secret.key`.        |
@@ -186,7 +195,7 @@ Register the redirect address `https://YOUR-ADDRESS/api/v1/auth/oidc/callback` w
 
 ## Look after it
 
-**Back up.** A compact backup is written to `/config/backups` every day, and seven are kept. Copy that folder and `/config/secret.key` somewhere else.
+**Back up.** A compact backup is written to `/config/backups` every day, and the last seven are kept, or as many as you choose under Settings, System. Copy that folder and `/config/secret.key` somewhere else.
 
 **Restore.** Under Settings, System, choose **Restore** next to a backup, or **Restore from a file**. Curatarr shows what is inside before it replaces anything, and backs up what is there now first. Afterwards you sign in with a username and password from the backup, and the catalogue refills itself.
 
@@ -214,7 +223,7 @@ Create a key on your profile page and send it as `X-Api-Key`. To record a viewin
 curl -X POST https://curatarr.example.com/api/v1/scrobble -H 'X-Api-Key: KEY' -H 'Content-Type: application/json' -d '{"type":"episode","tvdb":81189,"season":1,"episode":1}'
 ```
 
-For episodes, send the IDs of the show. `GET /healthz` reports health.
+`imdb` and `tmdb` work too, or an exact `title` and `year`. For episodes, send those of the show. `GET /healthz` reports health.
 
 ## Develop
 
@@ -232,7 +241,7 @@ npm run dev
 npm run dev:web
 ```
 
-`npm test` runs the suite against local stand-ins for Plex, Jellyfin, Sonarr, Radarr and a sign-on provider. [docs/architecture.md](docs/architecture.md) explains how the parts fit together.
+`npm test` runs the suite against local stand-ins for Plex, Jellyfin, Sonarr, Radarr, TMDB and the other services, so it needs no accounts and no internet. [docs/architecture.md](docs/architecture.md) explains how the parts fit together.
 
 ## License
 
