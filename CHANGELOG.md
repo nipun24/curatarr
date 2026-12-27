@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.9.0
 
 - Up next shows each show's artwork, with the next episode and a button to mark it watched. On a phone you swipe through the shows, and suggestions start higher up.
 - Suggestions come in short rows that say why they are there: because you loved something, on your server and not watched yet, picked for you, and hidden gems. Movies you may have seen have a row of their own.
