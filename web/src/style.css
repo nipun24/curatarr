@@ -122,7 +122,7 @@ dialog.wide { width: min(820px, calc(100vw - 28px)); } .finder { flex-basis: 100
 /* A column for each day. On a phone the board lies on its side, with a row for each day. */
 .week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; } .week > li { border-top: 2px solid var(--line); padding-top: 10px; min-height: 260px; } .week > .now { border-color: var(--lamp); }
 .date { display: flex; align-items: baseline; gap: 7px; margin-bottom: 12px; color: var(--soft); } .date b { font: 700 21px/1.1 var(--head); font-stretch: 80%; color: var(--text); } .now .date, .now .date b { color: var(--lamp); } .none:not(.now) .date b { color: inherit; }
-.drops { display: grid; gap: 14px; } .drops a { text-decoration: none; min-width: 0; } .drops a:hover .poster { outline: 2px solid var(--lamp); outline-offset: 2px; } .drops .small { display: block; margin-top: 5px; }
+.drops { display: grid; gap: 14px; } .drops a { text-decoration: none; min-width: 0; max-width: 142px; } .drops a:hover .poster { outline: 2px solid var(--lamp); outline-offset: 2px; } .drops .small { display: block; margin-top: 5px; }
 @media (max-width: 900px) {
   .weeks { justify-content: space-between; } .weeks .btn { width: 44px; min-height: 44px; } .week { grid-template-columns: minmax(0, 1fr); gap: 0; } .week > li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 12px; border-top-width: 1px; padding: 12px 0; min-height: 0; } .week > .none { padding: 7px 0; }
   .date { display: block; margin: 0; font-size: 13px; } .date b { display: block; } .none .date { display: flex; } .none .date b { font-size: 16px; min-width: 18px; } .drops { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px 10px; }
