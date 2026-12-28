@@ -159,7 +159,7 @@ Titles that are in either app get an **Open in Sonarr** or **Open in Radarr** bu
 
 Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once and copies your Plex ratings. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.
 
-Movies and shows on your server get an **Open in Plex** button, for administrators and anyone matched to a Plex account. The library is read every hour.
+Movies and shows on your server get an **Open in Plex** button, for administrators and anyone matched to a Plex account. On a phone or tablet it opens the Plex app if you have it, and otherwise the browser. On a computer it opens Plex in the browser, because Plex's desktop app cannot be opened from a web page. The library is read every hour.
 
 ## Jellyfin
 

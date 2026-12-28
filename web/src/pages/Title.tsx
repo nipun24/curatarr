@@ -3,6 +3,7 @@ import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ExternalLink, ListPlu
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, fmtLength, languageName, num, post, put, del, type Episode, type Title, type User } from '../api.ts';
+import { onPhone } from '../install.ts';
 import { Bone, Bones, Card, Confirm, Dialog, Empty, Field, Load, Poster, Progress, say, Seg, Stars, useAct, useLists, usePageName, useRemovePlays, useTrack } from '../ui.tsx';
 
 export function TitlePage({ user }: { user: User }) {
@@ -40,7 +41,7 @@ function Detail({ t, country }: { t: any; country: string }) {
     ...(x?.trailer ? [{ icon: <Clapperboard />, label: 'Trailer', href: `https://www.youtube.com/watch?v=${x.trailer}` }] : []),
     ...(movie && !s.plays ? [{ icon: <CalendarDays />, label: 'Another date', run: () => setDialog('when') }] : []),
     ...(movie ? [] : [{ icon: <Ban />, label: s.dropped ? 'Dropped' : 'Drop', on: s.dropped, run: () => state.mutate({ dropped: !s.dropped }) }]),
-    ...(t.plex ? [{ icon: <Play />, label: 'Open in Plex', href: t.plex }] : []),
+    ...(t.plex ? [{ icon: <Play />, label: 'Open in Plex', href: (onPhone && t.plexApp) || t.plex }] : []),
     ...(t.jellyfin ? [{ icon: <Play />, label: 'Open in Jellyfin', href: t.jellyfin }] : []),
     ...t.library.filter((l: any) => l.link).map((l: any) => ({ icon: <ExternalLink />, label: `Open in ${l.name}`, href: l.link })),
     ...targets.map((i: any) => ({ icon: <Send />, label: `Send to ${i.name}`, busy: send.isPending, run: () => send.mutate(i) })),

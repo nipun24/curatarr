@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a phone or tablet, Open in Plex opens the Plex app when it is installed, and the browser when it is not.
 - A title that is in Sonarr or Radarr has a button that opens it there, also right after you send it. If you open those apps at another address than Curatarr does, enter it under Settings, Sonarr and Radarr.
 
 ## 1.9.0

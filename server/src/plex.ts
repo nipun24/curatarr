@@ -4,7 +4,7 @@ import { enqueue } from './jobs.ts';
 import { errText, log } from './log.ts';
 import { HttpError, json } from './net.ts';
 import { getRaw, getSettings, setRaw } from './settings.ts';
-import { ensureEpisode, matchTitle, resolveTitle, type Ids, type Title } from './titles.ts';
+import { ensureEpisode, matchTitle, resolveTitle, type Ids, type Kind, type Title } from './titles.ts';
 import { addPlay, setState } from './tracking.ts';
 
 const clientId = () => {
@@ -175,20 +175,20 @@ export async function syncPlexLibrary(progress: (m: string) => void) {
     const conn = getSettings('plex');
     if (!conn.token) return { titles: 0 };
     const same = () => { const c = getSettings('plex'); return c.url === conn.url && c.token === conn.token && c.machineId === conn.machineId; };
-    const found = new Map<number, string>();
+    const found = new Map<number, { key: string; slug: string | null }>();
     let read = 0;
     try {
       const { Directory = [] } = await plex<{ Directory?: { key: string; type: string }[] }>('/library/sections', conn);
       for (const d of Directory) {
         if (d.type !== 'movie' && d.type !== 'show') continue;
         for (let start = 0; ;) {
-          const page = await plex<{ totalSize?: number; Metadata?: { ratingKey: string; guid?: string; Guid?: { id: string }[] }[] }>(
+          const page = await plex<{ totalSize?: number; Metadata?: { ratingKey: string; slug?: string; guid?: string; Guid?: { id: string }[] }[] }>(
             `/library/sections/${encodeURIComponent(d.key)}/all?type=${d.type === 'movie' ? 1 : 2}&includeGuids=1&X-Plex-Container-Start=${start}&X-Plex-Container-Size=500`, conn, 60_000);
           const items = page.Metadata ?? [];
           for (const m of items) {
             const ids = m.Guid?.length ? guids(m.Guid) : oldGuid(m.guid);
             const id = Object.keys(ids).length ? matchTitle({ kind: d.type, ids }).row?.id : undefined;
-            if (id && !found.has(id)) found.set(id, String(m.ratingKey));
+            if (id && !found.has(id)) found.set(id, { key: String(m.ratingKey), slug: m.slug || null });
           }
           start += items.length;
           read += items.length;
@@ -203,7 +203,7 @@ export async function syncPlexLibrary(progress: (m: string) => void) {
     if (!same()) continue; // another server was connected meanwhile
     tx(() => {
       run('DELETE FROM plex_library');
-      for (const [id, key] of found) run('INSERT INTO plex_library SELECT id, ? FROM titles WHERE id = ?', key, id);
+      for (const [id, x] of found) run('INSERT INTO plex_library (title_id, rating_key, slug) SELECT id, ?, ? FROM titles WHERE id = ?', x.key, x.slug, id);
     });
     return { read, titles: found.size };
   }
@@ -212,12 +212,19 @@ export async function syncPlexLibrary(progress: (m: string) => void) {
 export const plexKey = (titleId: number) =>
   (getSettings('plex').token ? get<{ rating_key: string }>('SELECT rating_key FROM plex_library WHERE title_id = ?', titleId)?.rating_key : undefined);
 
-/** Where a title opens in Plex, for people who watch on this server. */
-export function plexLink(titleId: number, user: { id: number; role: string }): string | null {
+/**
+ * Where a title opens in Plex, for people who watch on this server. `plexApp` is a web address that Plex has registered with
+ * iPhone and Android, so the phone itself opens the app, or the browser without it. The desktop apps answer to no address.
+ */
+export function plexLinks(titleId: number, user: { id: number; role: string }): { plex: string | null; plexApp: string | null } {
   const key = plexKey(titleId);
   const { machineId } = getSettings('plex');
-  if (!key || !machineId || (user.role !== 'admin' && !get('SELECT 1 FROM plex_accounts WHERE user_id = ?', user.id))) return null;
-  return `https://app.plex.tv/desktop/#!/server/${machineId}/details?key=${encodeURIComponent(`/library/metadata/${key}`)}`;
+  if (!key || !machineId || (user.role !== 'admin' && !get('SELECT 1 FROM plex_accounts WHERE user_id = ?', user.id))) return { plex: null, plexApp: null };
+  const { slug, kind } = get<{ slug: string | null; kind: Kind }>('SELECT l.slug, t.kind FROM plex_library l JOIN titles t ON t.id = l.title_id WHERE l.title_id = ?', titleId)!;
+  return {
+    plex: `https://app.plex.tv/desktop/#!/server/${machineId}/details?key=${encodeURIComponent(`/library/metadata/${key}`)}`,
+    plexApp: slug && `https://watch.plex.tv/${kind}/${encodeURIComponent(slug)}`,
+  };
 }
 
 export async function handleWebhook(p: { event?: string; rating?: number; Account?: { id: number; title: string }; Metadata?: Item & { userRating?: number; librarySectionType?: string } }) {

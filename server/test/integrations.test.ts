@@ -26,7 +26,7 @@ const plexHistory: any[] = [
   { type: 'track', title: 'Song', viewedAt: 1700300001, accountID: 1 },
 ];
 const plexLibrary: Record<string, any[]> = {
-  1: [{ ratingKey: '10', title: 'Dune', Guid: [{ id: 'imdb://tt1160419' }] }, { ratingKey: '12', title: 'Amélie', guid: 'local://12' }, { ratingKey: '13', title: 'Dune', Guid: [{ id: 'imdb://tt1160419' }] }],
+  1: [{ ratingKey: '10', title: 'Dune', slug: 'dune-2021', Guid: [{ id: 'imdb://tt1160419' }] }, { ratingKey: '12', title: 'Amélie', guid: 'local://12' }, { ratingKey: '13', title: 'Dune', Guid: [{ id: 'imdb://tt1160419' }] }],
   2: [{ ratingKey: '20', title: 'Breaking Bad', guid: 'com.plexapp.agents.thetvdb://81189?lang=en' }],
 };
 let onHistory: (() => Promise<unknown>) | undefined;
@@ -318,6 +318,9 @@ test('titles on the Plex server link to it, for people who use it', async () => 
   await read();
   expect(await link('tt1160419')).toBe('https://app.plex.tv/desktop/#!/server/m1/details?key=%2Flibrary%2Fmetadata%2F10');
   expect(await link('tt0903747')).toMatch(/metadata%2F20$/); // an older agent's ID
+  const app = async (imdb: string, as = c) => (await as.get(`titles/${id(imdb)}`)).json.plexApp;
+  expect(await app('tt1160419')).toBe('https://watch.plex.tv/movie/dune-2021');
+  expect(await app('tt0903747')).toBeNull(); // Plex gave no name for it, so phones use the web link too
   expect(await link('tt0211915')).toBeNull(); // same name as a film, but no ID, so it could be anything
   // Plex knows this server's copy best. Radarr fills in the rest, and films that are not in Plex.
   const scores = async (imdb: string) => (await c.get(`titles/${id(imdb)}/details`)).json.scores;
@@ -327,6 +330,7 @@ test('titles on the Plex server link to it, for people who use it', async () => 
   const d = t.client();
   await d.post('auth/login', { username: 'dave', password: 'dave password' });
   expect(await link('tt1160419', d)).toBeNull();
+  expect(await app('tt1160419', d)).toBeNull();
   const dave = t.get<any>("SELECT id FROM users WHERE username = 'dave'").id;
   await c.put('plex/accounts', { accounts: [{ id: 2, userId: dave }] });
   expect(await link('tt1160419', d)).toMatch(/metadata%2F10$/);

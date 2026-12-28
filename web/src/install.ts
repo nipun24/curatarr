@@ -24,11 +24,14 @@ export function startApp() {
   });
 }
 
+const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/** Phones and tablets, where a web address can open an app. */
+export const onPhone = ios || /Android/.test(navigator.userAgent);
+
 /** How this browser can put the app on the home screen, or nothing when it already runs from there. */
 export function useInstall(): { how: 'ask' | 'ios' | 'https' | 'menu'; run: () => void } | null {
   const [, again] = useState(0);
   useEffect(() => { const f = () => again((n) => n + 1); changed.addEventListener('x', f); return () => changed.removeEventListener('x', f); }, []);
   if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) return null;
-  const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   return { how: ask ? 'ask' : ios ? 'ios' : !isSecureContext ? 'https' : 'menu', run: () => { void ask?.prompt().then((r) => { if (r.outcome === 'accepted') { ask = undefined; again((n) => n + 1); } }); } };
 }

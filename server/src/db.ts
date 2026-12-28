@@ -313,6 +313,8 @@ const migrations: string[] = [
   'DELETE FROM suggestion_runs;',
   // Where people open Sonarr or Radarr, if that is not the address this server uses.
   "ALTER TABLE arr_instances ADD COLUMN web_url TEXT NOT NULL DEFAULT '';",
+  // Plex's own name for a title, which its phone apps open. The next reading of the library fills it in.
+  'ALTER TABLE plex_library ADD COLUMN slug TEXT;',
 ];
 
 export function openDb(file: string): Db {

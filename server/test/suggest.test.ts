@@ -150,7 +150,7 @@ let short: string[] = [];
 test('Home has rows that say why, with every title once', async () => {
   const like = [1, 2, 3, 4, 5].map((n) => id(`Love ${n}`));
   t.run("INSERT INTO similar_titles VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data", id('Space 5'), JSON.stringify(like), t.now()); // the one with a 10
-  for (const x of ['Space 5', 'Love 9', 'Love 10']) t.run('INSERT INTO plex_library VALUES (?, ?)', id(x), x);
+  for (const x of ['Space 5', 'Love 9', 'Love 10']) t.run('INSERT INTO plex_library (title_id, rating_key) VALUES (?, ?)', id(x), x);
   t.run("INSERT INTO jellyfin_library VALUES (?, 'x')", id('Series 9'));
   await S.suggestFor(me()); // without what the tests above watched or put away
   short = names(await pick('movie')).filter((x: string) => x.startsWith('Space')).slice(0, 4).sort();
