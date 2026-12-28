@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import fs from 'node:fs';
 import { z } from 'zod';
-import { addToInstance, getInstance, kindOf, pullLibrary, recordPush } from '../arr.ts';
+import { addToInstance, copiesOf, getInstance, kindOf, pullLibrary, recordPush } from '../arr.ts';
 import { AppError, requireAdmin, requireUser } from '../auth.ts';
 import { catalogReady } from '../catalog/index.ts';
 import { all, get, now, tx } from '../db.ts';
@@ -189,7 +189,7 @@ export default async function (app: FastifyInstance) {
       ...publicTitle(t), ...refreshState(t.id), next: t.kind === 'show' ? upNext(uid, t.id).next : null, state: track.userState(uid, t.id),
       episodes: episodes.map((e) => ({ ...track.publicEpisode(e), watchedAt: e.last })),
       plays: all('SELECT id, watched_at watchedAt, source FROM plays WHERE user_id = ? AND title_id = ? AND episode_id IS NULL ORDER BY watched_at DESC', uid, t.id),
-      library: all('SELECT i.id, i.name, l.has_file hasFile, l.monitored FROM arr_library l JOIN arr_instances i ON i.id = l.instance_id WHERE l.title_id = ?', t.id),
+      library: copiesOf(t.id, req.user!.role === 'admin'),
       plex: plexLink(t.id, req.user!), jellyfin: jellyfinLink(t.id, req.user!),
       lists: all('SELECT l.id, l.name FROM list_items li JOIN lists l ON l.id = li.list_id WHERE li.title_id = ? AND (l.user_id = ? OR l.shared = 1) ORDER BY l.name', t.id, uid),
     };

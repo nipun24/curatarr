@@ -311,6 +311,8 @@ const migrations: string[] = [
   `,
   // The suggestions kept until now have no rows that say why, so everybody gets new ones.
   'DELETE FROM suggestion_runs;',
+  // Where people open Sonarr or Radarr, if that is not the address this server uses.
+  "ALTER TABLE arr_instances ADD COLUMN web_url TEXT NOT NULL DEFAULT '';",
 ];
 
 export function openDb(file: string): Db {

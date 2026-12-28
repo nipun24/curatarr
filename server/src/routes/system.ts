@@ -30,7 +30,7 @@ const mask = <T extends object>(o: T, ...keys: (keyof T)[]) => Object.fromEntrie
 const Url = z.url({ protocol: /^https?$/, message: 'Enter a full address, such as http://192.168.1.10:8989' });
 
 const ArrBody = z.object({
-  type: z.enum(['sonarr', 'radarr']), name: z.string().trim().min(1).max(60), url: Url, apiKey: z.string().max(200).optional(),
+  type: z.enum(['sonarr', 'radarr']), name: z.string().trim().min(1).max(60), url: Url, webUrl: Url.or(z.literal('')).default(''), apiKey: z.string().max(200).optional(),
   qualityProfileId: z.number().int().nullable().default(null), rootFolder: z.string().max(500).nullable().default(null), monitored: z.boolean().default(true),
   searchOnAdd: z.boolean().default(false), minimumAvailability: z.enum(['announced', 'inCinemas', 'released']).default('released'), tags: z.array(z.number().int()).max(50).default([]), enabled: z.boolean().default(true),
 });
@@ -158,7 +158,7 @@ export default async function (app: FastifyInstance) {
 
   // ---- Sonarr and Radarr ----
   const view = (i: Instance) => ({
-    id: i.id, type: i.type, name: i.name, url: i.url, qualityProfileId: i.quality_profile_id, rootFolder: i.root_folder, monitored: !!i.monitored, searchOnAdd: !!i.search_on_add,
+    id: i.id, type: i.type, name: i.name, url: i.url, webUrl: i.web_url, qualityProfileId: i.quality_profile_id, rootFolder: i.root_folder, monitored: !!i.monitored, searchOnAdd: !!i.search_on_add,
     minimumAvailability: i.minimum_availability, tags: JSON.parse(i.tags), enabled: !!i.enabled, syncedAt: i.synced_at, error: i.error, library: get<{ n: number }>('SELECT count(*) n FROM arr_library WHERE instance_id = ?', i.id)!.n,
   });
   app.get('/arr', admin, async () => all<Instance>('SELECT * FROM arr_instances ORDER BY id').map(view));
@@ -174,8 +174,8 @@ export default async function (app: FastifyInstance) {
     if (!b.apiKey) throw new AppError(400, 'Enter the API key');
     const key = encrypt(b.apiKey.trim());
     await testInstance({ type: b.type, url: b.url, api_key: key });
-    const r = run('INSERT INTO arr_instances (type, name, url, api_key, quality_profile_id, root_folder, monitored, search_on_add, minimum_availability, tags, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      b.type, b.name, b.url, key, b.qualityProfileId, b.rootFolder, +b.monitored, +b.searchOnAdd, b.minimumAvailability, JSON.stringify(b.tags), +b.enabled);
+    const r = run('INSERT INTO arr_instances (type, name, url, web_url, api_key, quality_profile_id, root_folder, monitored, search_on_add, minimum_availability, tags, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      b.type, b.name, b.url, b.webUrl, key, b.qualityProfileId, b.rootFolder, +b.monitored, +b.searchOnAdd, b.minimumAvailability, JSON.stringify(b.tags), +b.enabled);
     enqueue('arr.sync');
     return view(getInstance(Number(r.lastInsertRowid)));
   });
@@ -185,8 +185,8 @@ export default async function (app: FastifyInstance) {
     if (b.url !== i.url && !b.apiKey) throw new AppError(400, 'Enter the API key again when changing the address');
     const key = b.apiKey ? encrypt(b.apiKey.trim()) : i.api_key;
     if (b.enabled) await testInstance({ type: i.type, url: b.url, api_key: key });
-    run('UPDATE arr_instances SET name = ?, url = ?, api_key = ?, quality_profile_id = ?, root_folder = ?, monitored = ?, search_on_add = ?, minimum_availability = ?, tags = ?, enabled = ?, error = NULL WHERE id = ?',
-      b.name, b.url, key, b.qualityProfileId, b.rootFolder, +b.monitored, +b.searchOnAdd, b.minimumAvailability, JSON.stringify(b.tags), +b.enabled, i.id);
+    run('UPDATE arr_instances SET name = ?, url = ?, web_url = ?, api_key = ?, quality_profile_id = ?, root_folder = ?, monitored = ?, search_on_add = ?, minimum_availability = ?, tags = ?, enabled = ?, error = NULL WHERE id = ?',
+      b.name, b.url, b.webUrl, key, b.qualityProfileId, b.rootFolder, +b.monitored, +b.searchOnAdd, b.minimumAvailability, JSON.stringify(b.tags), +b.enabled, i.id);
     return view(getInstance(i.id));
   });
   app.delete('/arr/:id', admin, async (req) => { run('DELETE FROM arr_instances WHERE id = ?', getInstance(idOf(req.params)).id); return { ok: true }; });

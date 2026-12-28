@@ -6,7 +6,7 @@ import { HttpError, json } from './net.ts';
 import { resolveTitle, type Kind, type Title } from './titles.ts';
 
 export interface Instance {
-  id: number; type: 'sonarr' | 'radarr'; name: string; url: string; api_key: string; quality_profile_id: number | null; root_folder: string | null;
+  id: number; type: 'sonarr' | 'radarr'; name: string; url: string; web_url: string; api_key: string; quality_profile_id: number | null; root_folder: string | null;
   monitored: number; search_on_add: number; minimum_availability: string; tags: string; enabled: number; synced_at: string | null; error: string | null;
 }
 type Conn = Pick<Instance, 'url' | 'api_key' | 'type'>;
@@ -39,6 +39,10 @@ export async function testInstance(i: Conn) {
     rootFolders: folders.map((f) => ({ path: f.path, freeSpace: f.freeSpace ?? null })), tags: tags.map((t) => ({ id: t.id, label: t.label })),
   };
 }
+
+/** What each app holds of a title. Only administrators can use Sonarr and Radarr, so only they get the links. */
+export const copiesOf = (titleId: number, isAdmin: boolean) => all<any>('SELECT i.id, i.name, i.type, i.url, i.web_url, l.slug, l.has_file, l.monitored FROM arr_library l JOIN arr_instances i ON i.id = l.instance_id WHERE l.title_id = ? ORDER BY i.id', titleId)
+  .map((r) => ({ id: r.id, name: r.name, hasFile: r.has_file, monitored: r.monitored, link: isAdmin && r.slug ? `${(r.web_url || r.url).replace(/\/+$/, '')}/${r.type === 'radarr' ? 'movie' : 'series'}/${encodeURIComponent(r.slug)}` : null }));
 
 const posterOf = (r: any): string | null => r.images?.find((x: any) => x.coverType === 'poster')?.remoteUrl ?? r.remotePoster ?? null;
 

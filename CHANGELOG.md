@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- A title that is in Sonarr or Radarr has a button that opens it there, also right after you send it. If you open those apps at another address than Curatarr does, enter it under Settings, Sonarr and Radarr.
+
 ## 1.9.0
 
 - Up next shows each show's artwork, with the next episode and a button to mark it watched. On a phone you swipe through the shows, and suggestions start higher up.

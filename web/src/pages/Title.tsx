@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ListPlus, MoreHorizontal, Play, RefreshCw, Send } from 'lucide-react';
+import { Ban, Bookmark, CalendarDays, Check, Clapperboard, ExternalLink, ListPlus, MoreHorizontal, Play, RefreshCw, Send } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, client, code, countryName, fmtDate, fmtLength, languageName, num, post, put, del, type Episode, type Title, type User } from '../api.ts';
@@ -42,6 +42,7 @@ function Detail({ t, country }: { t: any; country: string }) {
     ...(movie ? [] : [{ icon: <Ban />, label: s.dropped ? 'Dropped' : 'Drop', on: s.dropped, run: () => state.mutate({ dropped: !s.dropped }) }]),
     ...(t.plex ? [{ icon: <Play />, label: 'Open in Plex', href: t.plex }] : []),
     ...(t.jellyfin ? [{ icon: <Play />, label: 'Open in Jellyfin', href: t.jellyfin }] : []),
+    ...t.library.filter((l: any) => l.link).map((l: any) => ({ icon: <ExternalLink />, label: `Open in ${l.name}`, href: l.link })),
     ...targets.map((i: any) => ({ icon: <Send />, label: `Send to ${i.name}`, busy: send.isPending, run: () => send.mutate(i) })),
   ];
   return <div className="detail">

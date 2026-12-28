@@ -153,6 +153,8 @@ They are read in the background twice a day. When one stops working, its last ti
 
 **Direct.** Add the app under Settings, then switch it on for a list. Curatarr checks every hour, adds at most the number you set, and skips titles on the app's exclusion list. Each title is added once, so anything you delete stays deleted.
 
+Titles that are in either app get an **Open in Sonarr** or **Open in Radarr** button, for administrators. If Curatarr reaches the app at an address your browser cannot open, such as `http://radarr:7878`, edit the app under Settings and enter the address you use.
+
 ## Plex
 
 Connect under Settings, with a Plex sign-in or a server address and token. Choose whether to read everything Plex remembers or only new plays; if you imported your past viewings from elsewhere, start with new plays so nothing is counted twice. History is read every 15 minutes and needs no Plex Pass. With Plex Pass, the webhook address shown there records plays at once and copies your Plex ratings. A play you delete in Curatarr stays deleted, even though Plex still has it. Plays that could not be matched to a title are listed on the same page.

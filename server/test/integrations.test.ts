@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from 'vitest';
 import { admin, boot, mock, seedCatalog } from './helpers.ts';
 
-const library: any[] = [{ id: 1, tmdbId: 278, imdbId: 'tt0111161', title: 'The Shawshank Redemption', year: 1994, hasFile: true, monitored: true, images: [] }];
+const library: any[] = [{ id: 1, tmdbId: 278, imdbId: 'tt0111161', title: 'The Shawshank Redemption', year: 1994, titleSlug: '278', hasFile: true, monitored: true, images: [] }];
 let excluded: any[] = [];
 let exclusionsDown = false;
 const radarr = await mock((r) => {
@@ -78,9 +78,31 @@ test('connecting Radarr checks it and hides the key', async () => {
   instance = r.json.id;
   await t.idle();
   expect((await c.get(`titles/${id('tt0111161')}`)).json.library[0]).toMatchObject({ name: 'Radarr', hasFile: 1 });
+  const held = async () => (await c.get(`titles/${id('tt0111161')}`)).json.library[0];
+  expect((await held()).link).toBe(`${radarr.url}/movie/278`);
+  // From inside Docker the address can be one that no browser reaches.
+  expect((await c.put(`arr/${instance}`, { ...body, webUrl: 'https://radarr.example.com/base/' })).json.webUrl).toBe('https://radarr.example.com/base/');
+  expect((await held()).link).toBe('https://radarr.example.com/base/movie/278');
+  expect((await c.put(`arr/${instance}`, { ...body, webUrl: 'javascript:alert(1)' })).status).toBe(400);
+  await c.put(`arr/${instance}`, body);
   // A saved key must not be sent to a new address.
   expect((await c.post('arr/test', { id: instance, type: 'radarr', url: lists.url })).status).toBe(400);
   expect((await c.put(`arr/${instance}`, { ...body, url: lists.url })).status).toBe(400);
+});
+
+test('a movie sent to Radarr can be opened there at once, by administrators', async () => {
+  const dune = id('tt0087182'), of = async (as = c) => (await as.get(`titles/${dune}`)).json.library;
+  expect(await of()).toEqual([]);
+  expect((await c.post(`titles/${dune}/send`, { instanceId: instance })).status).toBe(200);
+  expect(await of()).toMatchObject([{ name: 'Radarr', hasFile: 0, link: `${radarr.url}/movie/841` }]);
+  await c.post('users', { username: 'erin', password: 'erin password', role: 'user' });
+  const e = t.client();
+  await e.post('auth/login', { username: 'erin', password: 'erin password' });
+  expect(await of(e)).toMatchObject([{ name: 'Radarr', link: null }]);
+  t.run("DELETE FROM users WHERE username = 'erin'");
+  library.pop(); await c.post('jobs/arr.sync/run'); await t.idle();
+  t.run('DELETE FROM arr_pushes');
+  expect(await of()).toEqual([]);
 });
 
 test('lists are added once, within the limit, and respect exclusions', async () => {
