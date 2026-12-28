@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import crypto from 'node:crypto';
-import { AppError } from '../auth.ts';
+import { AppError, baseUrl, type User } from '../auth.ts';
+import { calendarFile } from '../calendar.ts';
 import { get } from '../db.ts';
 import { radarrFeed, sonarrFeed, type List } from '../lists.ts';
 import { handleWebhook } from '../plex.ts';
@@ -18,6 +19,12 @@ export default async function (app: FastifyInstance) {
   };
   app.get('/feeds/:token/radarr.json', async (req) => radarrFeed(feed((req.params as any).token, 'movie')));
   app.get('/feeds/:token/sonarr.json', async (req) => sonarrFeed(feed((req.params as any).token, 'show')));
+
+  app.get('/feeds/:token/calendar.ics', async (req, reply) => {
+    const u = get<User>('SELECT * FROM users WHERE calendar_token = ? AND disabled = 0', (req.params as any).token);
+    if (!u) throw new AppError(404, 'No such calendar');
+    return reply.type('text/calendar; charset=utf-8').header('Cache-Control', 'no-cache').send(calendarFile(u.id, baseUrl(req)));
+  });
 
   app.post('/api/v1/webhooks/plex/:token', async (req) => {
     const want = getSettings('plex').webhookToken;

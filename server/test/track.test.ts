@@ -127,3 +127,35 @@ test('viewings removed from the history can be put back as they were', async () 
   expect((await c.post('plays/restore', { ids })).json).toEqual({ restored: 0 }); // once is enough
   expect(t.all("SELECT 1 FROM removed_plays WHERE watched_at LIKE '2023-03-0%'")).toEqual([]);
 });
+
+test('a calendar app reads upcoming episodes from a private link', async () => {
+  const show = id('tt0903747'), day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), flat = (d: string) => d.replaceAll('-', '');
+  const add = (season: number, number: number, at: string) => t.run('INSERT INTO episodes (title_id, season, number, air_date, runtime) VALUES (?, ?, ?, ?, 45)', show, season, number, at);
+  add(90, 1, `${day(3)}T20:00:00.000Z`);
+  add(90, 2, day(4));
+  add(90, 3, `${day(5)}T12:00:00.000Z`); // what TVmaze says when it does not know the time
+  add(91, 1, day(34)); add(91, 2, day(34)); add(91, 3, day(34));
+  add(92, 1, day(60));
+  t.run('UPDATE titles SET title = ? WHERE id = ?', 'Breaking, Bad; and a name so long that it has to go on in the next line é é é é é é é', show);
+  const { token } = (await c.post('calendar/link')).json, anon = t.client(), read = (x: string) => anon.get(`/feeds/${x}/calendar.ics`);
+  expect((await c.post('calendar/link')).json.token).toBe(token);
+  const r = await read(token);
+  expect(r.headers['content-type']).toBe('text/calendar; charset=utf-8');
+  expect(r.text.split('\r\n').every((l) => Buffer.byteLength(l) <= 75)).toBe(true);
+  const text = r.text.replaceAll('\r\n ', '');
+  expect(text).toContain(`DTSTART:${flat(day(3))}T200000Z\r\nDTEND:${flat(day(3))}T204500Z`);
+  expect(text).toContain(`DTSTART;VALUE=DATE:${flat(day(4))}\r\nDTEND;VALUE=DATE:${flat(day(5))}`);
+  expect(text).toContain(`DTSTART;VALUE=DATE:${flat(day(5))}`);
+  expect(text).toContain('SUMMARY:Breaking\\, Bad\\; and a name so long that it has to go on in the next line é é é é é é é S91E01 and 2 more');
+  expect(text).not.toContain('S91E02');
+  expect(text).not.toContain('S92E01');
+  // Only the newest link works, and only while the account does.
+  const next = (await c.post('calendar/link', { replace: true })).json.token;
+  expect((await read(token)).status).toBe(404);
+  expect((await read(next)).status).toBe(200);
+  t.run('UPDATE users SET disabled = 1 WHERE calendar_token = ?', next);
+  expect((await read(next)).status).toBe(404);
+  t.run('UPDATE users SET disabled = 0 WHERE calendar_token = ?', next);
+  expect((await anon.post('calendar/link')).status).toBe(401);
+  expect((await c.get('auth/me')).text).not.toContain(next);
+});

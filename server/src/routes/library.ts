@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { addToInstance, copiesOf, getInstance, kindOf, pullLibrary, recordPush } from '../arr.ts';
 import { AppError, requireAdmin, requireUser } from '../auth.ts';
+import { calendarToken } from '../calendar.ts';
 import { catalogReady } from '../catalog/index.ts';
 import { all, get, now, tx } from '../db.ts';
 import { ageRatings, facets, searchTags, TAG_TYPES } from '../facts.ts';
@@ -137,7 +138,11 @@ export default async function (app: FastifyInstance) {
   });
   app.post('/suggestions/shown', async (req) => { noteShown(req.user!.id, parse(z.object({ ids: z.array(z.number().int()).max(300) }), req.body).ids); return { ok: true }; });
   app.get('/calendar', async (req) => {
-    return track.upcoming(req.user!.id, 30).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
+    return track.upcoming(req.user!.id).map((e) => ({ ...track.publicEpisode(e), titleId: e.title_id, show: e.show }));
+  });
+  app.post('/calendar/link', async (req) => {
+    const { replace } = parse(z.object({ replace: z.boolean().default(false) }), req.body);
+    return { token: calendarToken(req.user!, replace) };
   });
 
   app.get('/statistics', async (req) => {

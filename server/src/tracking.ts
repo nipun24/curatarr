@@ -104,14 +104,14 @@ export const seasonProgress = (userId: number, titleId: number, season: number) 
   `SELECT count(*) aired, count(CASE WHEN EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.title_id = e.title_id AND p.episode_id = e.id) THEN 1 END) watched
    FROM episodes e WHERE e.title_id = ? AND e.season = ? AND ${AIRED}`, userId, titleId, season)!;
 
-/** Episodes from yesterday to `days` days ahead (a day either side, for time zones), of shows somebody watches or plans to watch, and has not dropped. */
-export function upcoming(userId: number, days: number) {
+/** Episodes of the next five weeks (and a day either side, for time zones), of shows somebody watches or plans to watch, and has not dropped. */
+export function upcoming(userId: number) {
   const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
   return all<Episode & { show: string }>(
     `SELECT e.*, t.title show FROM episodes e JOIN titles t ON t.id = e.title_id WHERE e.season > 0 AND e.air_date >= ? AND e.air_date < ? AND e.title_id IN (
        SELECT title_id FROM plays WHERE user_id = ? AND episode_id IS NOT NULL UNION SELECT title_id FROM user_titles WHERE user_id = ? AND watchlisted_at IS NOT NULL)
      AND NOT EXISTS (SELECT 1 FROM user_titles d WHERE d.user_id = ? AND d.title_id = e.title_id AND d.dropped_at IS NOT NULL)
-     ORDER BY e.air_date, t.title, e.season, e.number LIMIT 500`, day(-1), day(days + 1), userId, userId, userId);
+     ORDER BY e.air_date, t.title, e.season, e.number LIMIT 500`, day(-1), day(36), userId, userId, userId);
 }
 
 export function userState(userId: number, titleId: number) {

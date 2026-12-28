@@ -5,7 +5,7 @@ import { all, get, now, run, tx } from './db.ts';
 
 export interface User {
   id: number; username: string; display_name: string; email: string | null; role: 'admin' | 'user';
-  disabled: number; password_hash: string | null; api_key_hash: string | null; country: string | null; created_at: string;
+  disabled: number; password_hash: string | null; api_key_hash: string | null; country: string | null; calendar_token: string | null; created_at: string;
 }
 declare module 'fastify' { interface FastifyRequest { user: User | null; viaApiKey: boolean } }
 

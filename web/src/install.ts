@@ -25,8 +25,9 @@ export function startApp() {
 }
 
 const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const onAndroid = /Android/.test(navigator.userAgent);
 /** Phones and tablets, where a web address can open an app. */
-export const onPhone = ios || /Android/.test(navigator.userAgent);
+export const onPhone = ios || onAndroid;
 
 /** How this browser can put the app on the home screen, or nothing when it already runs from there. */
 export function useInstall(): { how: 'ask' | 'ios' | 'https' | 'menu'; run: () => void } | null {

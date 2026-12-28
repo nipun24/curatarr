@@ -67,10 +67,10 @@ export const emptyRules = (kind: Kind): Rules => ({
 
 const dt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, o);
 /** A bare date means that day wherever you are. Read as UTC, it would show as the day before in the Americas. */
-const read = (s: string) => new Date(s.length === 10 ? `${s}T00:00` : s);
-export const fmtDate = (s: string) => dt({ day: 'numeric', month: 'short', year: 'numeric' }).format(read(s));
+export const readDate = (s: string) => new Date(s.length === 10 ? `${s}T00:00` : s);
+export const fmtDate = (s: string) => dt({ day: 'numeric', month: 'short', year: 'numeric' }).format(readDate(s));
 export const fmtDay = (s: string) => {
-  const d = read(s), t = new Date();
+  const d = readDate(s), t = new Date();
   const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()) / 864e5);
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : dt({ weekday: 'short', day: 'numeric', month: 'short' }).format(d);
 };

@@ -315,6 +315,8 @@ const migrations: string[] = [
   "ALTER TABLE arr_instances ADD COLUMN web_url TEXT NOT NULL DEFAULT '';",
   // Plex's own name for a title, which its phone apps open. The next reading of the library fills it in.
   'ALTER TABLE plex_library ADD COLUMN slug TEXT;',
+  // The secret part of the address where somebody's calendar app reads their upcoming episodes.
+  'ALTER TABLE users ADD COLUMN calendar_token TEXT; CREATE UNIQUE INDEX users_calendar ON users(calendar_token);',
 ];
 
 export function openDb(file: string): Db {

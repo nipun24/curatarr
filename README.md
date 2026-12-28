@@ -5,7 +5,7 @@ Self-hosted movie and show tracking, with lists that feed Sonarr and Radarr. One
 ![Home, with the next episode of each show, and rows of suggestions that say why they are there](docs/screenshots/home.jpg)
 
 - **Track** a movie or the next episode from any page with one tap, or let Plex, Jellyfin or an API do it. Install it on your phone like an app.
-- **Know what is next**: the next episode of each show on Home, and a calendar of the coming 30 days.
+- **Know what is next**: the next episode of each show on Home, and a calendar of the coming five weeks, which your own calendar app can subscribe to.
 - **Find something to watch** in rows that say why they are there: because you loved something, on your server and not watched yet, or a hidden gem. Narrow them to movies, shows, under 100 minutes or what you already have. No ratings needed.
 - **Discover** titles with the same filters that lists use, and save what you found as a list.
 - **Build lists** from rules: genre, year, rating, votes, language, country, runtime, popular lists, streaming services by country, keyword, actor, director, studio, franchise, age rating, what you have seen, what you already own. Nest them with “all of” and “any of” groups, ask why a title is in a list, combine lists, or link to lists from elsewhere.
@@ -168,6 +168,12 @@ Make a key in Jellyfin under Dashboard, API Keys, and enter it with the server's
 Jellyfin remembers only the last time each item was watched, not every time, so older repeat viewings cannot be read. Each time you watch something again from then on, it is added once you finish it. Items marked as watched without a date are left out.
 
 Movies and shows on the server get an **Open in Jellyfin** button. If you open Jellyfin at another address than Curatarr does, such as `https://jellyfin.example.com`, enter it under Links to Jellyfin.
+
+## Calendar link
+
+On the Calendar, press **Subscribe** to open your episodes in your calendar app, or to copy the link. The app reads it again on its own schedule, which can take Google many hours. Episodes with a known time appear at that time, and others as all-day entries.
+
+The link needs no sign-in, so anyone who has it can see those episodes. **Replace this link** stops the old one. Google Calendar reads it from the internet, so it cannot reach a server that is only on your home network. If your proxy asks for a sign-in of its own, let addresses under `/feeds/` through.
 
 ## Ratings
 
