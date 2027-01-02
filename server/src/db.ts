@@ -317,6 +317,11 @@ const migrations: string[] = [
   'ALTER TABLE plex_library ADD COLUMN slug TEXT;',
   // The secret part of the address where somebody's calendar app reads their upcoming episodes.
   'ALTER TABLE users ADD COLUMN calendar_token TEXT; CREATE UNIQUE INDEX users_calendar ON users(calendar_token);',
+  // Noon UTC stood for a time TVmaze did not know. Shows with upcoming episodes that have only a day are read again, now with their times.
+  `
+  UPDATE episodes SET air_date = substr(air_date, 1, 10) WHERE air_date LIKE '%T12:00:00.000Z';
+  UPDATE titles SET meta_refreshed_at = NULL WHERE id IN (SELECT title_id FROM episodes WHERE length(air_date) = 10 AND air_date >= date('now', '-1 day') AND air_date < '9999');
+  `,
 ];
 
 export function openDb(file: string): Db {

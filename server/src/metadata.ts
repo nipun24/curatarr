@@ -1,3 +1,4 @@
+import { airsAt } from './airtime.ts';
 import { call, instances, lookup, rememberLookup } from './arr.ts';
 import { offlineEpisodes } from './catalog/refresh.ts';
 import { config, dirs } from './config.ts';
@@ -8,7 +9,7 @@ import { findPicture, limited, savePicture } from './pictures.ts';
 import { describe, hasTmdb, hasTvdb, tmdb, tmdbPoster, tvdbShow } from './sources.ts';
 import type { Title } from './titles.ts';
 
-interface Ep { season: number; number: number; name?: string | null; overview?: string | null; airDate?: string | null; runtime?: number | null; tvdb?: number | null; imdb?: string | null }
+interface Ep { season: number; number: number; name?: string | null; overview?: string | null; airDate?: string | null; day?: string; runtime?: number | null; tvdb?: number | null; imdb?: string | null }
 interface ShowMeta { source: string; status?: string | null; overview?: string | null; poster?: string | null; tvmazeId?: number; tvdbId?: number; episodes: Ep[] }
 
 const NEVER = '9999-12-31'; // announced without a date, so not yet aired
@@ -18,7 +19,7 @@ async function fromTvdb(t: Title): Promise<ShowMeta | undefined> {
   const s = hasTvdb() ? await tvdbShow(t) : undefined;
   return s && {
     source: 'TVDB', tvdbId: s.id, status: s.status, overview: s.overview, poster: s.poster,
-    episodes: s.episodes.map((e) => ({ season: e.seasonNumber, number: e.number, name: e.name, overview: e.overview, airDate: e.aired || NEVER, runtime: e.runtime, tvdb: e.id })),
+    episodes: s.episodes.map((e) => ({ season: e.seasonNumber, number: e.number, name: e.name, overview: e.overview, airDate: e.aired ? airsAt(e.aired, s.airsTime, s.country) : NEVER, runtime: e.runtime, tvdb: e.id })),
   };
 }
 
@@ -43,7 +44,9 @@ async function fromTvmaze(t: Title): Promise<ShowMeta | undefined> {
   const s = await json<any>(`${config.tvmazeUrl}/shows/${id}?embed=episodes`);
   return {
     source: 'TVmaze', tvmazeId: id, status: s.status, overview: strip(s.summary), poster: s.image?.original ?? s.image?.medium,
-    episodes: (s._embedded?.episodes ?? []).filter((e: any) => e.number).map((e: any) => ({ season: e.season, number: e.number, name: e.name, overview: strip(e.summary), airDate: e.airstamp ? new Date(e.airstamp).toISOString() : NEVER, runtime: e.runtime })),
+    episodes: (s._embedded?.episodes ?? []).filter((e: any) => e.number).map((e: any) => ({ season: e.season, number: e.number, name: e.name, overview: strip(e.summary), day: e.airdate,
+      // Without a time, its timestamp says noon UTC, which is not when the episode airs.
+      airDate: e.airstamp && e.airtime ? new Date(e.airstamp).toISOString() : e.airdate || NEVER, runtime: e.runtime })),
   };
 }
 
@@ -62,6 +65,18 @@ async function fromImdbFile(t: Title): Promise<ShowMeta | undefined> {
   if (!t.imdb_id) return undefined;
   const eps = await offlineEpisodes(dirs().cache, t.imdb_id);
   return eps.length ? { source: 'IMDb dataset', episodes: eps } : undefined;
+}
+
+/** Asks TVmaze when upcoming episodes air, if the source gave only a day. They are matched on number and day, as sources can number differently. */
+async function addTimes(t: Title, m: ShowMeta) {
+  const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+  const vague = m.episodes.filter((e) => e.airDate?.length === 10 && e.airDate !== NEVER && e.airDate >= yesterday);
+  if (!vague.length || m.source === 'TVmaze') return;
+  try {
+    const z = await fromTvmaze(t);
+    m.tvmazeId = z?.tvmazeId;
+    for (const e of vague) e.airDate = z?.episodes.find((x) => x.season === e.season && x.number === e.number && x.day === e.airDate)?.airDate ?? e.airDate;
+  } catch (e) { log.debug('No air times', { title: t.title, error: errText(e) }); }
 }
 
 const normStatus = (s?: string | null) => (!s ? null : /ended|cancel/i.test(s) ? 'ended' : /upcoming|development|planned|production/i.test(s) ? 'upcoming' : 'continuing');
@@ -106,6 +121,7 @@ export async function refreshShow(t: Title): Promise<string> {
       if (m?.episodes.length) {
         // Keep richer stored data in preference to bare season numbers from the offline file.
         if (name === 'IMDb dataset' && t.meta_source && t.meta_source !== name) break;
+        await addTimes(t, m);
         storeShow(t, { ...m, overview: about?.overview || m.overview, poster: about?.poster || m.poster });
         return name;
       }
@@ -167,7 +183,7 @@ export async function refreshTracked(progress: (m: string, f?: number) => void) 
       failed++;
       if (++streak >= 10) throw new Error(`Stopped after 10 failures in a row: ${errText(e)}`);
     }
-    await new Promise((r) => setTimeout(r, source === 'TVmaze' || !source ? 550 : 100)); // TVmaze allows 20 calls in 10 seconds
+    await new Promise((r) => setTimeout(r, source === 'TVDB' || source === 'Sonarr' ? 100 : 550)); // TVmaze allows 20 calls in 10 seconds
   }
   return { refreshed: rows.length - failed, failed };
 }

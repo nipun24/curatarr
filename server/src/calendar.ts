@@ -35,8 +35,7 @@ export function calendarFile(userId: number, base: string) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Curatarr//Calendar//EN', 'METHOD:PUBLISH', 'NAME:Curatarr', 'X-WR-CALNAME:Curatarr', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
   for (const { e, count } of drops) {
     const at = e.air_date!, start = new Date(at);
-    // TVmaze gives noon UTC to an episode whose time it does not know.
-    const timed = at.length > 10 && !/T12:00:00(\.000)?Z$/.test(at);
+    const timed = at.length > 10;
     const nextDay = new Date(Date.parse(at.slice(0, 10)) + 86400_000);
     lines.push('BEGIN:VEVENT', `UID:${e.title_id}-${e.season}x${e.number}@curatarr`, `DTSTAMP:${stamp(new Date())}`,
       ...(timed

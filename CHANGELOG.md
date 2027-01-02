@@ -4,6 +4,7 @@
 
 - The Calendar shows a week at a time, with a column for each day, or a row for each day on a phone. The arrows go up to five weeks ahead.
 - Subscribe on the Calendar gives you a private link, so that your episodes show up in Apple Calendar, Google Calendar and others.
+- Episodes appear on the day they air where you are. TVDB's air times were ignored, so an evening show in the United States was a day early in Asia and Australia, also in Up next. When TVDB or TMDB gives no time, TVmaze is asked.
 - The installed app has a back button on large tablets too, such as an iPad held sideways.
 - On a phone or tablet, Open in Plex opens the Plex app when it is installed, and the browser when it is not.
 - A title that is in Sonarr or Radarr has a button that opens it there, also right after you send it. If you open those apps at another address than Curatarr does, enter it under Settings, Sonarr and Radarr.

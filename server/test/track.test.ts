@@ -133,7 +133,7 @@ test('a calendar app reads upcoming episodes from a private link', async () => {
   const add = (season: number, number: number, at: string) => t.run('INSERT INTO episodes (title_id, season, number, air_date, runtime) VALUES (?, ?, ?, ?, 45)', show, season, number, at);
   add(90, 1, `${day(3)}T20:00:00.000Z`);
   add(90, 2, day(4));
-  add(90, 3, `${day(5)}T12:00:00.000Z`); // what TVmaze says when it does not know the time
+  add(90, 3, `${day(5)}T12:00:00.000Z`);
   add(91, 1, day(34)); add(91, 2, day(34)); add(91, 3, day(34));
   add(92, 1, day(60));
   t.run('UPDATE titles SET title = ? WHERE id = ?', 'Breaking, Bad; and a name so long that it has to go on in the next line é é é é é é é', show);
@@ -145,7 +145,7 @@ test('a calendar app reads upcoming episodes from a private link', async () => {
   const text = r.text.replaceAll('\r\n ', '');
   expect(text).toContain(`DTSTART:${flat(day(3))}T200000Z\r\nDTEND:${flat(day(3))}T204500Z`);
   expect(text).toContain(`DTSTART;VALUE=DATE:${flat(day(4))}\r\nDTEND;VALUE=DATE:${flat(day(5))}`);
-  expect(text).toContain(`DTSTART;VALUE=DATE:${flat(day(5))}`);
+  expect(text).toContain(`DTSTART:${flat(day(5))}T120000Z`);
   expect(text).toContain('SUMMARY:Breaking\\, Bad\\; and a name so long that it has to go on in the next line é é é é é é é S91E01 and 2 more');
   expect(text).not.toContain('S91E02');
   expect(text).not.toContain('S92E01');

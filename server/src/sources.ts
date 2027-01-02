@@ -205,7 +205,7 @@ async function tvdb<T = any>(p: string, again = true): Promise<T> {
 }
 const tvdbIdOf = async (imdb: string): Promise<number | undefined> =>
   [(await unless404(tvdb(`/search/remoteid/${imdb}`)))?.data ?? []].flat().find((x: any) => x?.series?.id)?.series.id;
-interface TvdbShow { id: number; status: string | null; overview: string | null; poster: string | null; episodes: any[] }
+interface TvdbShow { id: number; status: string | null; overview: string | null; poster: string | null; airsTime: string | null; country: string | null; episodes: any[] }
 export async function tvdbShow(t: Title): Promise<TvdbShow | undefined> {
   const series = async (id: number) => (await unless404(tvdb(`/series/${id}/extended?meta=translations&short=true`)))?.data;
   let s = t.tvdb_id ? await series(t.tvdb_id) : undefined;
@@ -222,6 +222,7 @@ export async function tvdbShow(t: Title): Promise<TvdbShow | undefined> {
   }
   return {
     id: s.id, status: s.status?.name ?? null, episodes,
+    airsTime: s.airsTime || null, country: s.originalCountry || s.originalNetwork?.country || null,
     overview: s.translations?.overviewTranslations?.find((x: any) => x.language === 'eng')?.overview || s.overview || null,
     poster: s.image ? new URL(s.image, 'https://artworks.thetvdb.com').href : null,
   };
